@@ -96,6 +96,6 @@ const createAudio = () => {
     tension: v => { tension += (Math.max(0, Math.min(1, v)) - tension) * .6; }, mood: m => { mood = m; },
     duck: (v, d = .3) => { if (ac) { musBus.gain.cancelScheduledValues(T()); musBus.gain.linearRampToValueAtTime(on.music ? .34 * v : 0, T() + d); } },
     toggle: k => { on[k] = !on[k]; if (ac) (k === 'sfx' ? sfxBus : musBus).gain.value = on[k] ? (k === 'sfx' ? .85 : .34) : 0; return on[k]; },
-    set: (k, v) => { on[k] = v; if (ac) (k === 'sfx' ? sfxBus : musBus).gain.value = v ? (k === 'sfx' ? .85 : .34) : 0; }, get on() { return on; },
+    set: (k, v) => { on[k] = v; if (ac) (k === 'sfx' ? sfxBus : musBus).gain.value = v ? (k === 'sfx' ? .85 : .34) : 0; }, get on() { return on; }, sleep: h => { if (ac) (h ? ac.suspend() : ac.resume()).catch(() => {}); },
   };
 };

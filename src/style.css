@@ -30,7 +30,7 @@ body:not(.in-menu) #menu{opacity:0;transform:translateX(-60px);visibility:hidden
 #menu-nav button:hover,#menu-nav button:focus-visible{transform:translateX(30px);color:var(--sun);outline:none}
 #menu-nav button:hover::before,#menu-nav button:focus-visible::before{transform:scale(1)}
 #menu-nav small{font-size:14px;color:var(--lilac);margin-left:10px}
-#lang-bar{position:absolute;top:22px;right:22px;display:flex;gap:4px;background:rgba(21,19,74,.78);padding:4px;border-radius:12px;pointer-events:auto;backdrop-filter:blur(6px)}
+#lang-bar{position:absolute;top:22px;right:22px;display:flex;gap:4px;background:rgba(21,19,74,.86);padding:4px;border-radius:12px;pointer-events:auto}
 #lang-bar button{font-size:13px;font-weight:700;padding:6px 10px;border-radius:8px;color:var(--lilac);transition:background .15s,color .15s}
 #lang-bar button:hover{color:var(--ivory);background:var(--ultra)}
 #lang-bar button[aria-pressed=true]{background:var(--sun);color:var(--ink)}
@@ -212,3 +212,4 @@ body.retro #floats{display:none}
 @media (max-aspect-ratio:6/5) and (min-width:701px){#menu{justify-content:flex-end;padding-bottom:calc(5vh + var(--safe-b))}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}.bn{animation:none}.bn>*{animation:none}}
 @media (max-height:560px) and (min-width:701px){.sel-foot{max-height:64vh;overflow:auto}.sel-foot::before{display:none}.hpick button{padding:.6em 1.1em;font-size:16px}}
+.nap *{animation-play-state:paused!important}

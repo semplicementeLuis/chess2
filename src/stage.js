@@ -309,7 +309,7 @@ const createStage = (canvas, gfx, au, calm) => {
   const api = {
     st, play, build, sync, intro, remember, at, pos, tween, wait, ease, frame, draw, pick, focusOn, unfocus, kick, desync: 0, onEvent: () => {},
     kingSpot(h, front) { const gap = min(2.3, 1.6 * max(1, aspect())); return [(h - 1.5) * gap, 0, .4 + st.podium[h].k * .9 + (front ? .6 * (1.12 + st.podium[h].k * .3) : 0)]; },
-    turnTo(yaw) { if (st.flip === yaw) return false; st.flip = yaw; spin = 0; return true; }, get turning() { return spin !== null; }, // gira la scacchiera verso chi muove
+    turnTo(yaw) { if (st.flip === yaw) return false; st.flip = yaw; spin = 0; return true; }, get moving() { return tweens.size > 0 || !!cine || spin !== null || freeze > 0 || st.flash > .02 || st.shake > .02 || gfx.busy; }, get turning() { return spin !== null; }, // gira la scacchiera verso chi muove
     show(s) { shot = s; cine = null; spin = null; }, get shot() { return shot; }, get slow() { return slow; }, hurry(v) { hurry = v; },
     abort() { tweens.clear(); slow = 1; hurry = 1; freeze = 0; cine = null; st.nightGoal = 0; st.props = []; gfx.fx.clear(); },
     snapCam() { Object.assign(cam, aim()); }, cam,

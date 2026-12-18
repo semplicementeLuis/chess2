@@ -39,7 +39,7 @@ body:not(.in-menu) #menu{opacity:0;transform:translateX(-60px);visibility:hidden
 #menu-nav button:hover,#menu-nav button:focus-visible{transform:translateX(30px);color:var(--sun);outline:none}
 #menu-nav button:hover::before,#menu-nav button:focus-visible::before{transform:scale(1)}
 #menu-nav small{font-size:14px;color:var(--lilac);margin-left:10px}
-#lang-bar{position:absolute;top:22px;right:22px;display:flex;gap:4px;background:rgba(21,19,74,.78);padding:4px;border-radius:12px;pointer-events:auto;backdrop-filter:blur(6px)}
+#lang-bar{position:absolute;top:22px;right:22px;display:flex;gap:4px;background:rgba(21,19,74,.86);padding:4px;border-radius:12px;pointer-events:auto}
 #lang-bar button{font-size:13px;font-weight:700;padding:6px 10px;border-radius:8px;color:var(--lilac);transition:background .15s,color .15s}
 #lang-bar button:hover{color:var(--ivory);background:var(--ultra)}
 #lang-bar button[aria-pressed=true]{background:var(--sun);color:var(--ink)}
@@ -221,6 +221,7 @@ body.retro #floats{display:none}
 @media (max-aspect-ratio:6/5) and (min-width:701px){#menu{justify-content:flex-end;padding-bottom:calc(5vh + var(--safe-b))}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}.bn{animation:none}.bn>*{animation:none}}
 @media (max-height:560px) and (min-width:701px){.sel-foot{max-height:64vh;overflow:auto}.sel-foot::before{display:none}.hpick button{padding:.6em 1.1em;font-size:16px}}
+.nap *{animation-play-state:paused!important}
 </style>
 </head>
 <body class="in-menu">
@@ -1271,7 +1272,7 @@ const Meshes = (() => {
 /* Chess 2 — renderer WebGL2 scritto a mano: ombre, riflessi sul piano, HDR, bloom, tilt-shift, particelle. */
 const createGfx = (canvas) => {
   'use strict';
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'default' });
   if (!gl) return null;
   const hdr = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
   gl.getExtension('OES_texture_float_linear');
@@ -1493,7 +1494,8 @@ const createGfx = (canvas) => {
   let RT = null, W = 0, Hh = 0, scale = 1;
   function free(o) { if (!o) return; gl.deleteTexture(o.t); gl.deleteFramebuffer(o.f); if (o.d) gl.deleteRenderbuffer(o.d); }
   function resize() {
-    const dpr = min(window.devicePixelRatio || 1, 2) * scale, w = max(2, Math.round(canvas.clientWidth * dpr)), h = max(2, Math.round(canvas.clientHeight * dpr));
+    const dpr = min(window.devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(5e6 / (canvas.clientWidth * canvas.clientHeight || 1)))) * scale, // sui 4K e 5K bastano 5 milioni di pixel
+      w = max(2, Math.round(canvas.clientWidth * dpr)), h = max(2, Math.round(canvas.clientHeight * dpr));
     if (w === W && h === Hh && RT) return;
     W = w; Hh = h; canvas.width = w; canvas.height = h;
     if (RT) { free(RT.scene); free(RT.refl); RT.down.forEach(free); RT.plain.forEach(free); gl.deleteFramebuffer(RT.ms.f); gl.deleteRenderbuffer(RT.ms.c); gl.deleteRenderbuffer(RT.ms.d); }
@@ -1664,7 +1666,7 @@ const createGfx = (canvas) => {
     for (const t of [(-b - Math.sqrt(D)) / a, (-b + Math.sqrt(D)) / a]) { const y = r.o[1] + r.d[1] * t; if (t > 0 && y >= 0 && y <= h) return t; }
     return Infinity;
   }
-  return { render, update, fx, tileData, TS, COL, ARMY, project, ray, groundHit, cylinderHit, heightAt, get scale() { return scale; }, setScale(s) { scale = s; }, gl };
+  return { render, update, fx, tileData, TS, COL, ARMY, project, ray, groundHit, cylinderHit, heightAt, get busy() { return debris.length + sprites.length > 0; }, get scale() { return scale; }, setScale(s) { scale = s; }, gl };
 };
 
 /* Chess 2 — audio interamente sintetizzato: effetti e una colonna sonora che segue la tensione della partita. */
@@ -1765,7 +1767,7 @@ const createAudio = () => {
     tension: v => { tension += (Math.max(0, Math.min(1, v)) - tension) * .6; }, mood: m => { mood = m; },
     duck: (v, d = .3) => { if (ac) { musBus.gain.cancelScheduledValues(T()); musBus.gain.linearRampToValueAtTime(on.music ? .34 * v : 0, T() + d); } },
     toggle: k => { on[k] = !on[k]; if (ac) (k === 'sfx' ? sfxBus : musBus).gain.value = on[k] ? (k === 'sfx' ? .85 : .34) : 0; return on[k]; },
-    set: (k, v) => { on[k] = v; if (ac) (k === 'sfx' ? sfxBus : musBus).gain.value = v ? (k === 'sfx' ? .85 : .34) : 0; }, get on() { return on; },
+    set: (k, v) => { on[k] = v; if (ac) (k === 'sfx' ? sfxBus : musBus).gain.value = v ? (k === 'sfx' ? .85 : .34) : 0; }, get on() { return on; }, sleep: h => { if (ac) (h ? ac.suspend() : ac.resume()).catch(() => {}); },
   };
 };
 
@@ -3463,7 +3465,7 @@ const createStage = (canvas, gfx, au, calm) => {
   const api = {
     st, play, build, sync, intro, remember, at, pos, tween, wait, ease, frame, draw, pick, focusOn, unfocus, kick, desync: 0, onEvent: () => {},
     kingSpot(h, front) { const gap = min(2.3, 1.6 * max(1, aspect())); return [(h - 1.5) * gap, 0, .4 + st.podium[h].k * .9 + (front ? .6 * (1.12 + st.podium[h].k * .3) : 0)]; },
-    turnTo(yaw) { if (st.flip === yaw) return false; st.flip = yaw; spin = 0; return true; }, get turning() { return spin !== null; }, // gira la scacchiera verso chi muove
+    turnTo(yaw) { if (st.flip === yaw) return false; st.flip = yaw; spin = 0; return true; }, get moving() { return tweens.size > 0 || !!cine || spin !== null || freeze > 0 || st.flash > .02 || st.shake > .02 || gfx.busy; }, get turning() { return spin !== null; }, // gira la scacchiera verso chi muove
     show(s) { shot = s; cine = null; spin = null; }, get shot() { return shot; }, get slow() { return slow; }, hurry(v) { hurry = v; },
     abort() { tweens.clear(); slow = 1; hurry = 1; freeze = 0; cine = null; st.nightGoal = 0; st.props = []; gfx.fx.clear(); },
     snapCam() { Object.assign(cam, aim()); }, cam,
@@ -3960,11 +3962,24 @@ const createStage = (canvas, gfx, au, calm) => {
   addEventListener('pointerdown', () => au.init(), { once: true });
 
   // ---------- ciclo ----------
-  let last = 0, slowT = 0, n = 0;
+  // Si disegna solo quanto serve, per non scaldare il computer: 60 fotogrammi al secondo quando qualcosa si muove, 30 a riposo, nessuno in pausa o se non c'è nessuno.
+  let last = 0, slowT = 0, n = 0, awake = performance.now(), nap = false;
+  const wake = () => { awake = performance.now(); };
+  for (const e of ['pointermove', 'pointerdown', 'pointerup', 'wheel', 'keydown', 'focus', 'resize']) addEventListener(e, wake, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => { wake(); au.sleep(document.hidden); });
+  function rate(t) {
+    if (!$('sheet').hidden) return 0;
+    const idle = t - awake;
+    if (stage.shot === 'menu' || stage.shot === 'select') return idle > 30000 ? 0 : stage.shot === 'select' && idle < 900 ? 60 : 30;
+    if (stage.moving || floats.length || idle < 600) return 60;
+    return idle > 10000 && (live() || !$('modal').hidden || X && X.mode === 'lesson') ? 0 : 30;
+  }
   function tick(raw) { stage.frame(raw); if (!(body.classList.contains('retro') && !body.classList.contains('cine')) || stage.st.flash > .1) stage.draw(); stepFloats(raw); followKings(); }
   function loop(t) {
-    requestAnimationFrame(loop); const raw = Math.min(.05, (t - last) / 1000 || .016); last = t;
-    n++; slowT += raw; if (slowT > 2) { const fps = n / slowT; if (fps < 38 && gfx.scale > .55) gfx.setScale(gfx.scale * .82); n = 0; slowT = 0; } // schermi lenti: meno pixel, stessa fluidità
+    requestAnimationFrame(loop); const fps = rate(t), off = !fps; if (off !== nap) { nap = off; body.classList.toggle('nap', off); }
+    if (off) { n = slowT = 0; return; } if (t - last < 1000 / fps - 4) return;
+    const gap = (t - last) / 1000, raw = Math.min(.05, gap || .016); last = t;
+    if (gap < .25) { n++; slowT += gap * fps; } if (n >= 60) { if (slowT / n > 1.6 && gfx.scale > .55) gfx.setScale(gfx.scale * .82); n = slowT = 0; } // schermi lenti: meno pixel, stessa fluidità
     tick(raw);
   }
   $('logo').innerHTML = `<b>CHESS</b>${two('#E63A20')}<span class="vg">The<br>Video<br>game</span>`;

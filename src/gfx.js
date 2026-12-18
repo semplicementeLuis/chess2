@@ -1,7 +1,7 @@
 /* Chess 2 — renderer WebGL2 scritto a mano: ombre, riflessi sul piano, HDR, bloom, tilt-shift, particelle. */
 const createGfx = (canvas) => {
   'use strict';
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'default' });
   if (!gl) return null;
   const hdr = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
   gl.getExtension('OES_texture_float_linear');
@@ -223,7 +223,8 @@ const createGfx = (canvas) => {
   let RT = null, W = 0, Hh = 0, scale = 1;
   function free(o) { if (!o) return; gl.deleteTexture(o.t); gl.deleteFramebuffer(o.f); if (o.d) gl.deleteRenderbuffer(o.d); }
   function resize() {
-    const dpr = min(window.devicePixelRatio || 1, 2) * scale, w = max(2, Math.round(canvas.clientWidth * dpr)), h = max(2, Math.round(canvas.clientHeight * dpr));
+    const dpr = min(window.devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(5e6 / (canvas.clientWidth * canvas.clientHeight || 1)))) * scale, // sui 4K e 5K bastano 5 milioni di pixel
+      w = max(2, Math.round(canvas.clientWidth * dpr)), h = max(2, Math.round(canvas.clientHeight * dpr));
     if (w === W && h === Hh && RT) return;
     W = w; Hh = h; canvas.width = w; canvas.height = h;
     if (RT) { free(RT.scene); free(RT.refl); RT.down.forEach(free); RT.plain.forEach(free); gl.deleteFramebuffer(RT.ms.f); gl.deleteRenderbuffer(RT.ms.c); gl.deleteRenderbuffer(RT.ms.d); }
@@ -394,5 +395,5 @@ const createGfx = (canvas) => {
     for (const t of [(-b - Math.sqrt(D)) / a, (-b + Math.sqrt(D)) / a]) { const y = r.o[1] + r.d[1] * t; if (t > 0 && y >= 0 && y <= h) return t; }
     return Infinity;
   }
-  return { render, update, fx, tileData, TS, COL, ARMY, project, ray, groundHit, cylinderHit, heightAt, get scale() { return scale; }, setScale(s) { scale = s; }, gl };
+  return { render, update, fx, tileData, TS, COL, ARMY, project, ray, groundHit, cylinderHit, heightAt, get busy() { return debris.length + sprites.length > 0; }, get scale() { return scale; }, setScale(s) { scale = s; }, gl };
 };

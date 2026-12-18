@@ -487,11 +487,24 @@
   addEventListener('pointerdown', () => au.init(), { once: true });
 
   // ---------- ciclo ----------
-  let last = 0, slowT = 0, n = 0;
+  // Si disegna solo quanto serve, per non scaldare il computer: 60 fotogrammi al secondo quando qualcosa si muove, 30 a riposo, nessuno in pausa o se non c'è nessuno.
+  let last = 0, slowT = 0, n = 0, awake = performance.now(), nap = false;
+  const wake = () => { awake = performance.now(); };
+  for (const e of ['pointermove', 'pointerdown', 'pointerup', 'wheel', 'keydown', 'focus', 'resize']) addEventListener(e, wake, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => { wake(); au.sleep(document.hidden); });
+  function rate(t) {
+    if (!$('sheet').hidden) return 0;
+    const idle = t - awake;
+    if (stage.shot === 'menu' || stage.shot === 'select') return idle > 30000 ? 0 : stage.shot === 'select' && idle < 900 ? 60 : 30;
+    if (stage.moving || floats.length || idle < 600) return 60;
+    return idle > 10000 && (live() || !$('modal').hidden || X && X.mode === 'lesson') ? 0 : 30;
+  }
   function tick(raw) { stage.frame(raw); if (!(body.classList.contains('retro') && !body.classList.contains('cine')) || stage.st.flash > .1) stage.draw(); stepFloats(raw); followKings(); }
   function loop(t) {
-    requestAnimationFrame(loop); const raw = Math.min(.05, (t - last) / 1000 || .016); last = t;
-    n++; slowT += raw; if (slowT > 2) { const fps = n / slowT; if (fps < 38 && gfx.scale > .55) gfx.setScale(gfx.scale * .82); n = 0; slowT = 0; } // schermi lenti: meno pixel, stessa fluidità
+    requestAnimationFrame(loop); const fps = rate(t), off = !fps; if (off !== nap) { nap = off; body.classList.toggle('nap', off); }
+    if (off) { n = slowT = 0; return; } if (t - last < 1000 / fps - 4) return;
+    const gap = (t - last) / 1000, raw = Math.min(.05, gap || .016); last = t;
+    if (gap < .25) { n++; slowT += gap * fps; } if (n >= 60) { if (slowT / n > 1.6 && gfx.scale > .55) gfx.setScale(gfx.scale * .82); n = slowT = 0; } // schermi lenti: meno pixel, stessa fluidità
     tick(raw);
   }
   $('logo').innerHTML = `<b>CHESS</b>${two('#E63A20')}<span class="vg">The<br>Video<br>game</span>`;
