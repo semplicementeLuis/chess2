@@ -28,7 +28,7 @@ const createStage = (canvas, gfx, au, calm) => {
   function aim() { // inquadratura di riposo per la schermata corrente
     const a = aspect();
     if (shot === 'menu') return a < 1.2 ? { yaw: -.22 + sin(now * .06) * .12, pitch: .15, dist: a < .8 ? 23 : 25, x: 0, y: .9, z: 0, sx: 0, sy: a < .8 ? -.3 : -.36 } : { yaw: -.25 + sin(now * .06) * .13, pitch: .14, dist: 16.5, x: .6, y: 1.5, z: 0, sx: a < 1.5 ? -.62 : -.4, sy: .02 };
-    if (shot === 'select') return { yaw: sin(now * .25) * .05, pitch: .07, dist: a < 1 ? 5 / (TF * a) + 1 : max(10.5, 5.4 / (TF * a)), x: 0, y: .9, z: 0, sx: 0, sy: a < 1 ? -.42 : -.36 };
+    if (shot === 'select') return { yaw: sin(now * .25) * .05, pitch: .07, dist: a < 1 ? 5 / (TF * a) + 1 : max(10.5, 5.4 / (TF * a)), x: 0, y: .9, z: 0, sx: 0, sy: a < 1 ? -.42 : -.36 - max(0, min(.2, (st.panel - .36) * 1.3)) };
     const d = max(21, (a < .8 ? 5 : a < 1.1 ? 5.15 : 5.5) / (TF * a) + 3.2) * (st.top && a > 1.1 ? 1.1 : 1) * st.userZoom;
     return { yaw: st.flip + st.userYaw, pitch: max(.16, min(1.5, (st.top ? 1.42 : a < .8 ? 1.08 : .86) + st.userPitch)), dist: d, x: 0, y: 0, z: 0, sx: shot === 'lesson' && a >= 1.1 && a < 1.5 ? -.27 : 0, sy: shot === 'lesson' ? (a < .8 ? -.03 : a < 1.1 ? .1 : -.07) : a > .8 && a < 1.1 ? -.15 : -.085 };
   }
@@ -299,10 +299,11 @@ const createStage = (canvas, gfx, au, calm) => {
     if (opts) { if (best >= 0 && opts.has(best)) return best; if (gs >= 0 && opts.has(gs) && (thin < 0 || thin === gs)) return gs; }
     return best >= 0 ? best : gs;
   }
-  st.podium = [0, 1, 2, 3].map(() => ({ k: 0 }));
+  st.panel = 0; st.podium = [0, 1, 2, 3].map(() => ({ k: 0 }));
 
   const api = {
     st, play, build, sync, intro, remember, at, pos, tween, wait, ease, frame, draw, pick, focusOn, unfocus, kick, desync: 0, onEvent: () => {},
+    kingSpot(h) { const gap = min(2.3, 1.6 * max(1, aspect())); return [(h - 1.5) * gap, 0, .4 + st.podium[h].k * .9]; },
     show(s) { shot = s; cine = null; }, get shot() { return shot; }, get slow() { return slow; }, hurry(v) { hurry = v; },
     abort() { tweens.clear(); slow = 1; hurry = 1; freeze = 0; cine = null; st.nightGoal = 0; st.props = []; gfx.fx.clear(); },
     snapCam() { Object.assign(cam, aim()); }, cam,

@@ -71,7 +71,7 @@
     if (human()) {
       if (!x.mid && x.mode !== 'lesson') { x.hist.push(snapshot()); if (x.hist.length > 60) x.hist.shift(); save.match = x.mode === 'demo' ? null : pack(x.hist[x.hist.length - 1]); store(); }
       x.busy = false; stage.hurry(1); refresh(); hud();
-      if (x.check.length && x.mode !== 'lesson') { au.play('check'); hint(U().kingThreat, true); say(U().kingThreatSay); } else if (!x.mid) hint(x.mode === 'duo' ? U().duoMove(x.heroes[0] === x.heroes[1], T.heroes[x.heroes[me()]].short, sideName(me())) : round(x.S) === 1 && x.mode === 'ai' ? U().firstTurnHint : '');
+      if (x.check.length && x.mode !== 'lesson') { au.play('check'); say(U().kingThreatSay); } restHint(x);
       return;
     }
     x.busy = true; refresh();
@@ -235,6 +235,10 @@
     const c = E.patchChooser(S), even = E.material(S, 0) === E.material(S, 1);
     return U().pickerText(even, X.mode === 'duo', X.human[c], c, T.heroes[X.heroes[c]].name);
   }
+  function restHint(x) { // il suggerimento di inizio turno
+    if (x.check.length && x.mode !== 'lesson') hint(U().kingThreat, true);
+    else if (!x.mid) hint(x.mode === 'duo' ? U().duoMove(x.heroes[0] === x.heroes[1], T.heroes[x.heroes[me()]].short, sideName(me())) : round(x.S) === 1 && x.mode === 'ai' ? U().firstTurnHint : '');
+  }
   function hint(h, warn) { const el = $('hint'); el.innerHTML = h; el.classList.toggle('warn', !!warn); }
   const say = t => { $('live').textContent = t; };
   const floats = [];
@@ -347,7 +351,7 @@
   function setLang(code) {
     save.lang = L.set(code); store(); T.sync(); applyLang(); tools();
     if (body.classList.contains('in-menu')) renderMenuNav();
-    if (X && X.mode !== 'demo') { hud(); paintRetro(); }
+    if (X && X.mode !== 'demo') { hud(); paintRetro(); if (live() && ui.type === null && X.check) restHint(X); }
     if (X && X.mode === 'lesson') { const el = $('lesson'); if (el && !el.hidden) renderLessonCard(X.lesson, el.classList.contains('ok')); }
     if (openSheet === 'pause') pause(); else if (openSheet === 'notes') notes(); else if (openSheet === 'trophies') trophies(); else if (openSheet === 'school') school();
   }
@@ -365,17 +369,35 @@
   function demo() { const r = () => Math.floor(Math.random() * 4); const x = newMatch({ mode: 'demo', heroes: [r(), r()], human: [false, false], level: 0 }); st.ents.forEach(e => (e.y = 14)); stage.intro().then(() => { if (X === x) turn(); }); }
 
   const pickS = { foe: -1, side: 0 };
+  // il segno della scelta scivola dal vecchio pulsante al nuovo, invece di saltare
+  const marks = root => new Map([...root.querySelectorAll('.seg[data-g]')].map(g => [g.dataset.g, g.querySelector('[aria-pressed=true]')?.getBoundingClientRect()]));
+  function glide(root, was) {
+    if (calm) return;
+    root.querySelectorAll('.seg[data-g]').forEach(g => {
+      const a = was.get(g.dataset.g), el = g.querySelector('[aria-pressed=true]'); if (!a || !a.width || !el) return; const b = el.getBoundingClientRect();
+      if (Math.abs(a.left - b.left) + Math.abs(a.top - b.top) < 2) return;
+      el.animate([{ transform: `translate(${a.left - b.left}px,${a.top - b.top}px) scaleX(${a.width / b.width})` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.3,.9,.3,1)', pseudoElement: '::before' });
+    });
+  }
+  // sugli schermi larghi i nomi stanno ai piedi dei Re e li seguono
+  function followKings() {
+    if (stage.shot !== 'select' || $('select').hidden) return; const box = $('select').querySelector('.hpick'); if (!box) return;
+    const wide = innerWidth > 900 && innerWidth > innerHeight * 1.2 && !gfx.none; box.classList.toggle('float', wide); st.panel = box.parentNode.offsetHeight / innerHeight; // la scena si alza quando il pannello cresce
+    [...box.children].forEach((b, h) => { const p = wide && gfx.project(...stage.kingSpot(h)); b.style.left = p ? p[0].toFixed(1) + 'px' : ''; });
+  }
   function select(mode) {
     closeAll(); drop(); body.className = 'in-select'; stage.show('select'); st.heroPick = save.hero; st.S = null; let who = 0; const heroes = [save.hero, mode === 'duo' ? (save.hero + 1) % 4 : pickS.foe];
     const draw = () => {
       const h = mode === 'duo' ? heroes[who] : heroes[0], H = T.heroes[h], u = T.specials[E.ULT_OF[h]], uiT = U(); st.heroPick = h;
+      const was = marks($('select'));
       show('select', `<header><h1 class="loud">${mode === 'duo' ? (who ? uiT.selDuoRed : uiT.selDuoIvory) : uiT.selChoose}</h1><button class="btn alt" data-a="back" style="margin-left:auto">${uiT.backBtn}</button></header>
-      <div class="sel-foot"><div class="hero"><div class="hpick" role="group" aria-label="${uiT.kingGroupAria}">${T.heroes.map((q, i) => `<button data-h="${i}" aria-pressed="${i === h}">${q.short}</button>`).join('')}</div><h2 class="loud">${H.name}</h2><p class="bio">${H.from}. ${H.bio}</p>
+      <div class="sel-foot"><div class="hpick seg" data-g="h" role="group" aria-label="${uiT.kingGroupAria}">${T.heroes.map((q, i) => `<button data-h="${i}" aria-pressed="${i === h}">${q.short}</button>`).join('')}</div><div class="hero"><h2 class="loud">${H.name}</h2><p class="bio">${H.from}. ${H.bio}</p>
         <dl><div>${ico('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>')}<div><dt>${H.passive[0]}</dt><dd>${H.passive[1]}</dd></div></div><div>${ico(u.icon)}<div><dt>${uiT.ultCost(u.name, E.COST[E.ULT_OF[h]])}</dt><dd>${u.how}</dd></div></div></dl></div>
-      <div class="opt">${mode === 'duo' ? `<p style="font-size:15px">${who ? uiT.duoIvoryPicked(T.heroes[heroes[0]].name) : uiT.duoOrder}</p>` : `<fieldset><legend>${uiT.opponent}</legend><div class="seg">${[['-1', uiT.surprise], ...T.heroes.map((q, i) => [i, q.short])].map(([i, n]) => `<button data-f="${i}" aria-pressed="${+i === pickS.foe}">${n}</button>`).join('')}</div></fieldset>
-        <fieldset><legend>${uiT.difficulty}</legend><div class="seg">${T.levels.map((q, i) => `<button data-l="${i}" aria-pressed="${i === save.level}">${q.name}</button>`).join('')}</div><p>${T.levels[save.level].text}</p></fieldset>
-        <fieldset><legend>${uiT.color}</legend><div class="seg">${[uiT.sideIvoryDesc, uiT.sideRedDesc].map((n, i) => `<button data-s="${i}" aria-pressed="${i === pickS.side}">${n}</button>`).join('')}</div></fieldset>`}
+      <div class="opt">${mode === 'duo' ? `<p style="font-size:15px">${who ? uiT.duoIvoryPicked(T.heroes[heroes[0]].name) : uiT.duoOrder}</p>` : `<fieldset><legend>${uiT.opponent}</legend><div class="seg" data-g="f">${[['-1', uiT.surprise], ...T.heroes.map((q, i) => [i, q.short])].map(([i, n]) => `<button data-f="${i}" aria-pressed="${+i === pickS.foe}">${n}</button>`).join('')}</div></fieldset>
+        <fieldset><legend>${uiT.difficulty}</legend><div class="seg" data-g="l">${T.levels.map((q, i) => `<button data-l="${i}" aria-pressed="${i === save.level}">${q.name}</button>`).join('')}</div><p>${T.levels[save.level].text}</p></fieldset>
+        <fieldset><legend>${uiT.color}</legend><div class="seg" data-g="s">${[uiT.sideIvoryDesc, uiT.sideRedDesc].map((n, i) => `<button data-s="${i}" aria-pressed="${i === pickS.side}">${n}</button>`).join('')}</div></fieldset>`}
         <button class="btn" data-a="go">${mode === 'duo' && !who ? uiT.redTurnBtn : uiT.startMatchBtn}</button></div></div>`);
+      glide($('select'), was); followKings();
       const R = $('select'), on = (q, f) => R.querySelectorAll(q).forEach(b => (b.onclick = () => { au.play('click'); f(b); })), keep = k => { draw(); R.querySelector(k)?.focus({ preventScroll: true }); };
       on('[data-h]', b => { setHero(+b.dataset.h); keep(`[data-h="${b.dataset.h}"]`); }); on('[data-f]', b => { pickS.foe = +b.dataset.f; keep(`[data-f="${b.dataset.f}"]`); }); on('[data-l]', b => { save.level = +b.dataset.l; store(); keep(`[data-l="${b.dataset.l}"]`); }); on('[data-s]', b => { pickS.side = +b.dataset.s; keep(`[data-s="${b.dataset.s}"]`); });
       on('[data-a=back]', () => (who ? (who = 0, draw()) : menu())); on('[data-a=go]', () => {
@@ -386,7 +408,7 @@
     const setHero = h => { heroes[mode === 'duo' ? who : 0] = h; if (mode !== 'duo' || !who) { save.hero = h; store(); } }; selectHero = h => { au.play('pick'); setHero(h); draw(); }; draw();
   }
   let selectHero = () => {};
-  const sheet = (html, name = null) => { openSheet = name; const r = show('sheet', `<div class="paper" role="dialog">${html}</div>`), c = r.querySelector('[data-a=close]'); if (c) { c.onclick = () => { au.play('back'); closeSheet(); }; c.focus({ preventScroll: true }); } r.querySelector('.paper').scrollTop = 0; return r; };
+  const sheet = (html, name = null) => { const fresh = $('sheet').hidden; openSheet = name; const r = show('sheet', `<div class="paper ${name || ''}${fresh ? ' rise' : ''}" role="dialog">${html}</div>`), c = r.querySelector('[data-a=close]'); if (c) { c.onclick = () => { au.play('back'); closeSheet(); }; c.focus({ preventScroll: true }); } r.querySelector('.paper').scrollTop = 0; return r; };
   function notes() {
     const u = U();
     sheet(`<h1 class="loud">${u.notesTitle}</h1><p class="lead">${u.notesLead}</p><p style="margin-top:10px">${u.notesIntro2}</p>
@@ -397,11 +419,11 @@
     <h2>${u.controlsTitle}</h2><ul>${u.controls.map(q => `<li>${q}</li>`).join('')}</ul>
     <div class="foot"><button class="btn ink" data-a="close">${u.notesClose}</button></div>`, 'notes');
   }
-  function trophies() { const u = U(), p = P(); sheet(`<h1 class="loud">${u.menuTrophies}</h1><p class="lead">${save.games ? u.trophiesStats(plural(save.games, p.gamePlayedWord), plural(save.wins, p.wonWord)) : u.trophiesEmpty}</p><div class="trs">${T.trophies.map(([k, n, d]) => `<div class="${save.trophies[k] ? 'got' : ''}"><b>${n}</b>${d}</div>`).join('')}</div><div class="foot" style="margin-top:20px"><button class="btn ink" data-a="close">${u.closeBtn}</button></div>`, 'trophies'); }
-  function school() { if (!save.lesson) return lesson(0); const u = U(), r = sheet(`<h1 class="loud">${u.menuSchool}</h1><p class="lead">${u.schoolLead}</p><ol class="lst">${T.lessons.map((l, i) => `<li><button data-i="${i}"><span>${l.title}</span><span>${i < save.lesson ? u.lessonDone : ''}</span></button></li>`).join('')}</ol><div class="foot" style="margin-top:20px"><button class="btn ink" data-a="close">${u.closeBtn}</button></div>`, 'school'); r.querySelectorAll('[data-i]').forEach(b => (b.onclick = () => lesson(+b.dataset.i))); }
+  function trophies() { const u = U(), p = P(), got = T.trophies.filter(([k]) => save.trophies[k]).length; sheet(`<h1 class="loud">${u.menuTrophies}</h1><p class="lead">${save.games ? u.trophiesStats(plural(save.games, p.gamePlayedWord), plural(save.wins, p.wonWord)) : u.trophiesEmpty}</p><div class="pips tally" role="img" aria-label="${got} / ${T.trophies.length}">${T.trophies.map((_, i) => `<i class="${i < got ? 'on' : ''}"></i>`).join('')}<b>${got}/${T.trophies.length}</b></div><div class="trs">${T.trophies.map(([k, n, d, ic]) => `<div class="${save.trophies[k] ? 'got' : ''}"><span class="medal">${ico(ic)}</span><p><b>${n}</b>${d}</p></div>`).join('')}</div><div class="foot" style="margin-top:20px"><button class="btn ink" data-a="close">${u.closeBtn}</button></div>`, 'trophies'); }
+  function school() { if (!save.lesson) return lesson(0); const u = U(), r = sheet(`<h1 class="loud">${u.menuSchool}</h1><p class="lead">${u.schoolLead}</p><ol class="lst">${T.lessons.map((l, i) => `<li class="${i < save.lesson ? 'got' : ''}"><button data-i="${i}"><span class="medal">${i < save.lesson ? ico('<path d="m6 12.500 4 4 8-9"/>') : i + 1}</span><span>${l.title}</span><small>${i < save.lesson ? u.lessonDone : ''}</small></button></li>`).join('')}</ol><div class="foot" style="margin-top:20px"><button class="btn ink" data-a="close">${u.closeBtn}</button></div>`, 'school'); r.querySelectorAll('[data-i]').forEach(b => (b.onclick = () => lesson(+b.dataset.i))); }
   function pause() {
     const u = U(), cur = L.get();
-    const r = sheet(`<h1 class="loud">${u.pauseTitle}</h1><p class="lead">${u.pauseLead}</p><div class="lst"><button data-a="close">${u.continueBtn}</button><button data-a="notes">${u.rulesBtn}</button><button data-a="quit">${u.backToMenuBtn}</button>${X && X.mode !== 'lesson' ? `<button data-a="restart">${u.restartBtn}</button>` : ''}</div><div class="lang-row" role="group" aria-label="${P().ariaLang}"><span>${P().langTitle}</span>${L.LANGS.map(q => `<button data-lang="${q.code}" aria-pressed="${q.code === cur}">${q.name}</button>`).join('')}</div>`, 'pause');
+    const r = sheet(`<h1 class="loud">${u.pauseTitle}</h1><p class="lead">${u.pauseLead}</p><div class="plist"><button data-a="close">${u.continueBtn}</button><button data-a="notes">${u.rulesBtn}</button><button data-a="quit">${u.backToMenuBtn}</button>${X && X.mode !== 'lesson' ? `<button data-a="restart">${u.restartBtn}</button>` : ''}</div><div class="lang-row" role="group" aria-label="${P().ariaLang}"><span>${P().langTitle}</span><div class="seg">${L.LANGS.map(q => `<button data-lang="${q.code}" aria-pressed="${q.code === cur}">${q.name}</button>`).join('')}</div></div>`, 'pause');
     r.querySelector('[data-a=notes]').onclick = notes; r.querySelector('[data-a=quit]').onclick = menu;
     const b = r.querySelector('[data-a=restart]'); if (b) b.onclick = () => startMatch({ mode: X.mode, heroes: X.heroes, human: X.human, level: X.level });
     r.querySelectorAll('[data-lang]').forEach(lb => { lb.onclick = () => { au.play('click'); setLang(lb.dataset.lang); }; });
@@ -419,12 +441,14 @@
   // ---------- strumenti e tastiera ----------
   function tools() {
     const u = U(), tl = [['hint', u.toolHint, '<path d="M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0c-.8.8-1 1.500-1 2H9c0-.500-.2-1.200-1-2z"/>', '', 1], ['undo', u.toolUndo, '<path d="M4 9h10a5.500 5.500 0 0 1 0 11H8M4 9l4-4M4 9l4 4"/>'], ['retro', u.toolRetro, '<path d="M4 4h16v16H4zM12 4v16M4 12h16"/>', body.classList.contains('retro')], ['top', u.toolTop, '<path d="M12 4 21 9l-9 5-9-5zM3 14l9 5 9-5"/>', st.top, 1], ['music', u.toolMusic, '<path d="M9 18V5l11-2v13"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>', save.music], ['sfx', u.toolSfx, '<path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6"/>', save.sfx, 1], ['pause', u.toolPause, '<path d="M8 5v14M16 5v14"/>']];
-    $('tools').innerHTML = tl.map(([a, t, p, on, opt]) => `<button data-a="${a}" class="${opt ? 'opt-b' : ''}" title="${t}" aria-label="${t}" ${typeof on === 'boolean' && ['music', 'sfx'].includes(a) ? `aria-pressed="${on}"` : ''}>${ico(p)}</button>`).join('');
+    const foc = $('tools').contains(document.activeElement) && document.activeElement.dataset.a, mute = { music: !save.music, sfx: !save.sfx };
+    $('tools').innerHTML = tl.map(([a, t, p, on, opt]) => `<button data-a="${a}" class="${opt ? 'opt-b' : ''}${['retro', 'music', 'pause'].includes(a) ? ' first' : ''}${mute[a] ? ' mute' : ''}" title="${t}" aria-label="${t}" ${typeof on === 'boolean' ? `aria-pressed="${on}"` : ''}>${ico(p + (mute[a] ? '<path class="cut" d="M4 4l16 16"/><path d="M4 4l16 16"/>' : ''))}</button>`).join('');
+    if (foc) $('tools').querySelector(`[data-a="${foc}"]`)?.focus({ preventScroll: true });
     $('tools').querySelectorAll('button').forEach(b => (b.onclick = () => act(b.dataset.a))); if (X) hud();
   }
   function act(a) {
     au.init(); if (a === 'undo') return undo(); if (a === 'retro') return retro(); if (a === 'pause') { au.play('click'); return pause(); } if (a === 'hint') return askHint();
-    if (a === 'top') { st.top = !st.top; st.userPitch = 0; au.play('click'); } if (a === 'music' || a === 'sfx') { save[a] = !save[a]; au.set(a, save[a]); store(); au.play('click'); tools(); } if (a === 'flip') { st.flip = st.flip ? 0 : Math.PI; paint(); }
+    if (a === 'top') { st.top = !st.top; st.userPitch = 0; au.play('click'); tools(); } if (a === 'music' || a === 'sfx') { save[a] = !save[a]; au.set(a, save[a]); store(); au.play('click'); tools(); } if (a === 'flip') { st.flip = st.flip ? 0 : Math.PI; paint(); }
   }
   $('bar').addEventListener('click', e => { const b = e.target.closest('[data-ty]'); if (b) ability(+b.dataset.ty); });
   $('bar').addEventListener('mouseover', e => { const b = e.target.closest('[data-ty]'); if (!b || ui.type !== null || !X) return; const s = T.specials[+b.dataset.ty]; hint(`<b>${s.name}</b> (${s.piece}). ${s.how} ${paths(+b.dataset.ty).length && live() ? '' : `<em>${cap(whyNot(+b.dataset.ty))}.</em>`}`); });
@@ -458,7 +482,7 @@
 
   // ---------- ciclo ----------
   let last = 0, slowT = 0, n = 0;
-  function tick(raw) { stage.frame(raw); if (!(body.classList.contains('retro') && !body.classList.contains('cine')) || stage.st.flash > .1) stage.draw(); stepFloats(raw); }
+  function tick(raw) { stage.frame(raw); if (!(body.classList.contains('retro') && !body.classList.contains('cine')) || stage.st.flash > .1) stage.draw(); stepFloats(raw); followKings(); }
   function loop(t) {
     requestAnimationFrame(loop); const raw = Math.min(.05, (t - last) / 1000 || .016); last = t;
     n++; slowT += raw; if (slowT > 2) { const fps = n / slowT; if (fps < 38 && gfx.scale > .55) gfx.setScale(gfx.scale * .82); n = 0; slowT = 0; } // schermi lenti: meno pixel, stessa fluidità
