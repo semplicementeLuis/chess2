@@ -16,7 +16,7 @@
   const stage = createStage(canvas, gfx, au, calm), st = stage.st;
 
   // ---------- salvataggio ----------
-  const KEY = 'chess2.v1', save = { trophies: {}, wins: 0, games: 0, sfx: true, music: true, level: 1, hero: 0, lesson: 0, match: null, lang: null };
+  const KEY = 'chess2.v1', save = { trophies: {}, wins: 0, games: 0, sfx: true, music: true, level: 1, hero: 0, lesson: 0, match: null, net: null, lang: null };
   try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* archivio non disponibile */ }
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* archivio non disponibile */ } };
   L.set(save.lang || L.detect()); T.sync();
@@ -43,13 +43,14 @@
   const ui = { sel: -1, type: null, seq: [], opts: new Map(), hint: null, cursor: -1 };
   const me = () => X.S[E.TURN], human = () => X && X.human[me()], live = () => X && !X.busy && human();
   const view = () => X.mode === 'duo' ? (st.flip > 1 ? 1 : 0) : X.human[1] && !X.human[0] ? 1 : 0;
+  const net = createNet(), isNet = () => X && X.mode === 'net';
   const round = S => Math.floor(S[E.PLY] / 2) + 1;
   const sideName = s => P().sideName(s);
 
   function newMatch(o) {
     drop();
     const S = o.S || E.newGame(...o.heroes);
-    X = { mode: o.mode, heroes: o.heroes, human: o.human, level: o.level ?? 1, S, road: o.road || E.roadmap(), patches: o.patches || [], pxPly: o.pxPly ?? -1, log: o.log || [], evals: o.evals || [0], last: o.last || null, busy: true, mid: false,
+    X = { mode: o.mode, heroes: o.heroes, human: o.human, level: o.level ?? 1, S, road: o.road || E.roadmap(), patches: o.patches || [], pxPly: o.pxPly ?? -1, log: o.log || [], evals: o.evals || [0], last: o.last || null, busy: true, mid: !!o.mid, g: o.g, ni: o.ni || 0, anim: true, over: false, resumed: !!o.resume,
       hist: [], stats: o.stats || { loads: 0, spent: [0, 0], spec: [0, 0], took: [[], []], pins: [0, 0], gambit: [0, 0] }, lesson: o.lesson, quipAt: 0, check: [] };
     stage.build(S, o.ents); st.flip = (o.mode === 'duo' ? S[E.TURN] : view()) ? Math.PI : 0; st.userYaw = st.userPitch = 0; st.userZoom = 1; st.sel = st.hov = -1; clearSel();
     return X;
@@ -57,7 +58,7 @@
   function drop() { stopAI(); stage.abort(); X = null; $('floats').innerHTML = ''; $('banner').innerHTML = ''; body.classList.remove('cine'); floats.length = 0; }
 
   async function startMatch(o) {
-    const x = newMatch(o); body.className = 'in-game' + (body.classList.contains('retro') ? ' retro' : '');
+    const x = newMatch(o); body.className = 'in-game' + (body.classList.contains('retro') ? ' retro' : '') + (o.mode === 'net' ? ' net' : '');
     closeAll(); stage.show('board'); au.mood('game'); au.tension(.12); hud(); hint('');
     if (!o.resume) { st.ents.forEach(e => (e.y = 14)); await stage.wait(.35); await stage.intro(); if (X !== x) return; banner({ text: U().ivoryTurn, bg: 'var(--ivory)', fg: 'var(--ink)', d: 1.1 }); }
     if (x.mode === 'ai') quip(0, true);
@@ -65,31 +66,31 @@
   }
 
   async function turn() {
-    const x = X; if (!x) return;
+    const x = X; if (!x) return; x.anim = false; if (netOver()) return;
     if (x.mode === 'duo' && !x.mid && st.flip !== (me() ? Math.PI : 0)) { // in due sullo stesso schermo: la scacchiera gira verso chi deve muovere
       x.busy = true; await wait(260); if (X !== x) return;
       stage.turnTo(me() ? Math.PI : 0); au.play('hover'); paint(); hud();
       for (const t0 = performance.now(); stage.turning && !gfx.none && !body.classList.contains('retro') && performance.now() - t0 < 2500;) { await wait(40); if (X !== x) return; }
     }
-    if (E.patchDue(x.S) && x.pxPly !== x.S[E.PLY]) { x.pxPly = x.S[E.PLY]; await patchEvent(); if (X !== x) return; }
+    if (E.patchDue(x.S) && x.pxPly !== x.S[E.PLY]) { x.pxPly = x.S[E.PLY]; await patchEvent(); if (X !== x || x.over) return; }
     x.legal = E.genMoves(x.S); findCheck(); hud(); mood();
     if (!x.legal.length) { toast(U().noMovesPass, 'plain'); return commit(E.mv(M.PASS, 0)); }
     if (human()) {
-      if (!x.mid && x.mode !== 'lesson') { x.hist.push(snapshot()); if (x.hist.length > 60) x.hist.shift(); save.match = x.mode === 'demo' ? null : pack(x.hist[x.hist.length - 1]); store(); }
+      if (!x.mid && x.mode !== 'lesson' && x.mode !== 'net') { x.hist.push(snapshot()); if (x.hist.length > 60) x.hist.shift(); save.match = x.mode === 'demo' ? null : pack(x.hist[x.hist.length - 1]); store(); }
       x.busy = false; stage.hurry(1); refresh(); hud();
       if (x.check.length && x.mode !== 'lesson') { au.play('check'); say(U().kingThreatSay); } restHint(x);
       return;
     }
     x.busy = true; refresh();
+    if (x.mode === 'net') { hint(U().netWait); const e = await net.at(x.g, x.ni); if (X !== x || x.over) return; wake(); return commit(e.m); }
     const L = x.mode === 'demo' ? { ms: 160, depth: 3, noise: 45 } : T.levels[x.level].opts, t0 = performance.now();
     const r = await ai('think', { S: x.S, opts: L }); if (X !== x) return;
     const least = x.mode === 'demo' ? 750 : 520; if (performance.now() - t0 < least) { await wait(least - (performance.now() - t0)); if (X !== x) return; }
     commit(r.move);
   }
 
-  async function commit(m) {
-    const x = X, S = x.S, side = S[E.TURN], ty = E.mType(m); x.busy = true; clearSel(); hint('');
-    const D = E.apply(S, m), cost = ty === M.MOVE || ty === M.PASS ? 0 : E.costOf(S, ty, side);
+  function book(x, S, m, D) { // registro, catture, statistiche: senza animazioni
+    const side = S[E.TURN], ty = E.mType(m), cost = ty === M.MOVE || ty === M.PASS ? 0 : E.costOf(S, ty, side);
     x.log.push({ r: round(S), side, t: E.notation(S, m, P().notation), cont: x.mid });
     const lost = []; for (const sd of [0, 1]) for (let t = 1; t <= 6; t++) { let n = 0; for (let s = 0; s < 64; s++) { if (S[s] === (t | sd << 3)) n++; if (D[s] === (t | sd << 3)) n--; } if (n > 0) for (let i = 0; i < n; i++) lost.push([sd, t]); }
     const promoted = ty === M.MOVE && (S[E.mA(m)] & 7) === E.P && (D[E.mB(m)] & 7) !== E.P;
@@ -97,8 +98,14 @@
     if (cost) { x.stats.spent[side] += cost; x.stats.spec[side]++; }
     if (ty === M.PIN) x.stats.pins[side]++; if (ty === M.GAMBIT) x.stats.gambit[side]++;
     x.last = ty === M.MOVE || ty === M.EP || ty === M.SKEWER || ty === M.GAMBIT || ty === M.CASTLE || ty === M.GHOST ? [E.mA(m), E.mB(m)] : ty === M.RAZOR ? [E.mA(m), E.mC(m)] : ty === M.FORK ? [E.mB(m), E.mC(m)] : [E.mB(m) || E.mA(m)];
+    return { cost, lost };
+  }
+  async function commit(m) {
+    const x = X, S = x.S, side = S[E.TURN], ty = E.mType(m); x.busy = x.anim = true; clearSel(); hint('');
+    if (x.mode === 'net' && ty !== M.PASS) { if (x.human[side]) net.play(x.g, x.ni, { m }); x.ni++; }
+    const D = E.apply(S, m), { cost, lost } = book(x, S, m, D);
     if (body.classList.contains('retro')) stage.hurry(3);
-    paint(); hud(); await stage.play(S, m, D).catch(e => console.error('animazione interrotta', e)); /* poi sync rimette a posto la scena */ if (X !== x) return;
+    paint(); hud(); await stage.play(S, m, D).catch(e => console.error('animazione interrotta', e)); /* poi sync rimette a posto la scena */ if (X !== x || x.over) return;
     x.S = D; stage.sync(D); x.mid = ty === M.PIN; say(`${sideName(side)}: ${x.log[x.log.length - 1].t}`);
     if (!x.mid) x.evals.push(E.evaluate(D) * (D[E.TURN] ? -1 : 1));
     tempoPops(S, D, cost, side); award(S, m, D, side, lost);
@@ -127,7 +134,7 @@
   const snapshot = () => ({ S: X.S.slice(), ents: stage.remember(), log: X.log.slice(), patches: X.patches.slice(), pxPly: X.pxPly, evals: X.evals.slice(), last: X.last, stats: JSON.parse(JSON.stringify(X.stats)) });
   const pack = h => ({ ...h, S: [...h.S], mode: X.mode, heroes: X.heroes, human: X.human, level: X.level, road: X.road });
   function undo() {
-    if (!X || X.mode === 'lesson' || X.mode === 'demo') return; const x = X; if (x.busy && human()) return;
+    if (!X || X.mode === 'lesson' || X.mode === 'demo' || X.mode === 'net') return; const x = X; if (x.busy && human()) return;
     const fresh = !x.busy && human() && !x.mid; let h = x.hist.pop(); if (fresh) h = x.hist.pop() || h; if (!h) return;
     const loads = x.stats.loads + 1; stopAI(); stage.abort();
     X = { ...x, S: h.S, log: h.log, patches: h.patches, pxPly: h.pxPly, evals: h.evals, last: h.last, stats: { ...h.stats, loads }, busy: true, mid: false }; clearSel(); stage.build(X.S, h.ents);
@@ -208,7 +215,7 @@
     modal(`<div class="paper" role="dialog" aria-label="${u.promoAria}"><h1 class="loud">${u.promoTitle}</h1><p>${u.promoBody}</p><div class="promo">${ms.map(m => `<button data-m="${m}"><span>${g[E.mD(m)]}&#xFE0E;</span>${T.pieceName[E.mD(m)]}</button>`).join('')}</div></div>`, r => r.querySelectorAll('[data-m]').forEach(b => (b.onclick = () => { closeModal(); commit(+b.dataset.m); })), () => { closeModal(); clearSel(); });
   }
   async function askHint() {
-    if (!live() || X.mode === 'lesson') return; const x = X, p = x.S[E.PLY]; hint(U().thinking);
+    if (!live() || X.mode === 'lesson' || X.mode === 'net') return; const x = X, p = x.S[E.PLY]; hint(U().thinking);
     const r = await ai('think', { S: x.S, opts: { ms: 1200, depth: 14 } }); if (X !== x || x.S[E.PLY] !== p || !live()) return;
     const ty = E.mType(r.move); clearSel(); ui.hint = E.clicks(x.S, r.move)[0].slice(); paint(); hint(U().hintSuggest(E.notation(x.S, r.move, P().notation), T.specials[ty]?.name));
   }
@@ -218,8 +225,8 @@
   const GL = ['', '♟', '♞', '♝', '♜', '♛', '♚'];
   function plate(el, s) {
     const S = X.S, h = T.heroes[X.heroes[s]], t = S[E.T + s], mine = S[E.TURN] === s, cost = ui.type !== null && mine ? E.costOf(S, ui.type, s) : 0, inc = E.income(S, s);
-    const who = X.mode === 'duo' ? sideName(s) : X.human[s] ? P().you : T.levels[X.level].name, diff = E.material(S, s) - E.material(S, 1 - s), bub = el.querySelector('.bubble');
-    el.className = `plate s${s}${mine && X.mode !== 'demo' ? ' turn' : ''}`; el.style.setProperty('--c', s ? 'var(--red)' : 'var(--ivory)');
+    const who = X.mode === 'duo' ? sideName(s) : X.mode === 'net' ? netWho(s) : X.human[s] ? P().you : T.levels[X.level].name, diff = E.material(S, s) - E.material(S, 1 - s), bub = el.querySelector('.bubble');
+    el.className = `plate s${s}${mine && X.mode !== 'demo' ? ' turn' : ''}${X.mode === 'net' && net.s && (X.human[s] ? net.s.offline : !net.s.offline && !net.s.on[s]) ? ' off' : ''}`; el.style.setProperty('--c', s ? 'var(--red)' : 'var(--ivory)');
     el.innerHTML = `<div class="em">${ico(HICO[X.heroes[s]])}</div><h2>${h.name}<span>${who}</span></h2><div class="pips" title="${U().pipsTitle(t, inc)}">${Array.from({ length: 10 }, (_, i) => `<i class="${i < t ? (i >= t - cost ? 'cost' : 'on') : ''}"></i>`).join('')}<b>+${inc}</b></div><div class="took">${[...X.stats.took[s]].sort((a, b) => b - a).map(q => GL[q] + '\uFE0E').join('')}${diff > 0 ? `<b>+${diff}</b>` : ''}</div>`;
     el.title = `${h.passive[0]}: ${h.passive[1]}`; if (bub) el.append(bub);
   }
@@ -243,7 +250,7 @@
   }
   function restHint(x) { // il suggerimento di inizio turno
     if (x.check.length && x.mode !== 'lesson') hint(U().kingThreat, true);
-    else if (!x.mid) hint(x.mode === 'duo' ? U().duoMove(x.heroes[0] === x.heroes[1], T.heroes[x.heroes[me()]].short, sideName(me())) : round(x.S) === 1 && x.mode === 'ai' ? U().firstTurnHint : '');
+    else if (!x.mid) hint(x.mode === 'duo' ? U().duoMove(x.heroes[0] === x.heroes[1], T.heroes[x.heroes[me()]].short, sideName(me())) : round(x.S) === 1 && (x.mode === 'ai' || x.mode === 'net') ? U().firstTurnHint : '');
   }
   function hint(h, warn) { const el = $('hint'); el.innerHTML = h; el.classList.toggle('warn', !!warn); }
   const say = t => { $('live').textContent = t; };
@@ -267,12 +274,13 @@
     const lead = u.patchLead(even, x.mode === 'duo', mine, who, T.heroes[x.heroes[who]].name);
     const card = (i, tag) => `<${tag} class="px" data-i="${i}"><b class="loud">${T.patches[i].name}</b><span>${T.patches[i].text}</span><em>${T.patches[i].note}</em></${tag}>`;
     const root = modal(`<div class="px-wrap" role="dialog" aria-label="Patch ${v}"><h1 class="loud">Patch ${v}</h1><p>${lead}</p><div class="px-cards">${pair.map(i => card(i, mine ? 'button' : 'div')).join('')}</div></div>`);
-    if (mine) pickd = await new Promise(r => root.querySelectorAll('.px').forEach(b => (b.onclick = () => r(+b.dataset.i))));
+    if (x.mode === 'net' && !mine) { pickd = (await net.at(x.g, x.ni)).px; wake(); }
+    else if (mine) pickd = await new Promise(r => root.querySelectorAll('.px').forEach(b => (b.onclick = () => r(+b.dataset.i))));
     else { const t0 = performance.now(); pickd = await ai('patch', { S: x.S, pair, chooser: who, ms: 250 }); if (performance.now() - t0 < 1500) await wait(1500 - (performance.now() - t0)); }
-    if (X !== x) return; au.play('click');
+    if (X !== x || x.over) return; au.play('click'); if (x.mode === 'net') { if (mine) net.play(x.g, x.ni, { px: pickd }); x.ni++; }
     root.querySelectorAll('.px').forEach(b => b.classList.add(+b.dataset.i === pickd ? 'won' : 'lost'));
     if (mine) await wait(650); else await Promise.race([wait(3200), new Promise(r => { root.onclick = r; root.style.cursor = 'pointer'; })]);
-    if (X !== x) return; closeModal(); au.duck(1); apply(pickd); hud();
+    if (X !== x || x.over) return; closeModal(); au.duck(1); apply(pickd); hud();
   }
 
   // ---------- trofei ----------
@@ -285,19 +293,19 @@
 
   // ---------- fine ----------
   function finish() {
-    const x = X, w = x.S[E.WIN], v = view(), duo = x.mode === 'duo'; x.busy = true; save.match = null; refresh(); hud(); hint('');
+    const x = X, w = x.S[E.WIN], v = view(), duo = x.mode === 'duo', far = x.mode === 'net', quit = far && net.s?.end?.why === 'quit'; x.busy = x.over = true; if (!far) save.match = null; refresh(); hud(); hint('');
     if (x.mode === 'demo') { setTimeout(() => { if (X === x) demo(); }, 1200); return; }
-    const won = w === v, t = round(x.S); save.games++; if (x.mode === 'ai') { if (won) { save.wins++; trophy('win'); if (t < 15) trophy('fast'); if (x.stats.gambit[v]) trophy('gambit'); if (x.stats.took[1 - v].includes(E.Q)) trophy('noqueen'); if (x.level === 3) trophy('hard'); } else if (w < 2) trophy('lose'); } store();
+    const won = w === v, t = round(x.S); if (!far || !x.resumed) save.games++; if (x.mode === 'ai') { if (won) { save.wins++; trophy('win'); if (t < 15) trophy('fast'); if (x.stats.gambit[v]) trophy('gambit'); if (x.stats.took[1 - v].includes(E.Q)) trophy('noqueen'); if (x.level === 3) trophy('hard'); } else if (w < 2) trophy('lose'); } store();
     if (w < 2) { if (duo || won) { au.play('win'); gfx.fx.confetti(200); } else au.play('lose'); } au.mood('menu'); au.tension(0);
     const u = U(), title = w === 2 ? u.drawTitle : duo ? u.duoWinTitle(w) : won ? u.winTitle : u.loseTitle, H = T.heroes[x.heroes[w === 2 ? 0 : w]];
-    const sub = w === 2 ? (x.S[E.ARMY] + x.S[E.ARMY + 1] < 2 ? u.drawKings : u.drawQuiet) : duo ? u.duoWinSub(H.name) : won ? u.winSub(T.heroes[x.heroes[1 - w]].name) : u.loseSub(H.name);
+    const sub = w === 2 ? (x.S[E.ARMY] + x.S[E.ARMY + 1] < 2 ? u.drawKings : u.drawQuiet) : quit ? (won ? u.netQuitWin : u.netQuitLose) : duo ? u.duoWinSub(H.name) : won ? u.winSub(T.heroes[x.heroes[1 - w]].name) : u.loseSub(H.name);
     const best = [...st.ents].sort((a, b) => b.kills - a.kills)[0], ev = x.evals.map(q => Math.max(-1, Math.min(1, q / 1100))); if (w < 2) ev.push(w ? -1 : 1);
     const W = 400, hgt = 92, pts = ev.map((q, i) => `${(i / Math.max(1, ev.length - 1) * W).toFixed(1)},${(hgt / 2 - q * hgt / 2).toFixed(1)}`).join(' '), sep = ` ${P().and} `;
     modal(`<div class="paper end ${w === 2 ? '' : duo || won ? 'w' : 'l'}" role="dialog" aria-label="${title}"><div><h1 class="loud">${title}</h1><p class="lead">${sub}</p></div>
       <div><svg class="graph" viewBox="0 0 ${W} ${hgt}" preserveAspectRatio="none" role="img" aria-label="${u.graphAria}"><polygon fill="#15134A" points="0,0 ${W},0 ${W},${hgt} 0,${hgt}" opacity=".0"/><polygon fill="#C3C9F7" points="0,${hgt} ${pts} ${W},${hgt}"/><line x1="0" x2="${W}" y1="${hgt / 2}" y2="${hgt / 2}" stroke="#15134A" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/></svg><p style="font-size:13px;margin-top:6px" class="jj">${u.graphLegend}</p></div>
       <dl class="facts"><div class="wide"><dt>${u.mvpLabel}</dt><dd>${best && best.kills ? u.mvpVal(T.pieceName[best.type], E.sqName(best.origin), plural(best.kills, P().captureWord)) : u.nobody}</dd></div><div><dt>${u.turnsLabel}</dt><dd>${t}</dd></div><div><dt>${u.specialsLabel}</dt><dd>${duo ? x.stats.spec.join(sep) : x.stats.spec[v]}</dd></div><div><dt>${u.tempoSpentLabel}</dt><dd>${duo ? x.stats.spent.join(sep) : x.stats.spent[v]}</dd></div>${x.stats.loads ? `<div><dt>${u.loadsLabel}</dt><dd>${x.stats.loads}</dd></div>` : ''}</dl>
-      <div class="foot"><button class="btn ink" data-a="again">${u.rematch}</button><button class="btn" data-a="pick">${u.changeKing}</button><button class="btn alt" data-a="menu">${u.menuBtn}</button></div></div>`,
-      r => { r.querySelector('[data-a=again]').onclick = () => startMatch({ mode: x.mode, heroes: x.heroes, human: x.human, level: x.level }); r.querySelector('[data-a=pick]').onclick = () => select(x.mode); r.querySelector('[data-a=menu]').onclick = menu; r.querySelector('[data-a=again]').focus({ preventScroll: true }); });
+      <div class="foot"><button class="btn ink" data-a="again">${u.rematch}</button>${far ? '' : `<button class="btn" data-a="pick">${u.changeKing}</button>`}<button class="btn alt" data-a="menu">${u.menuBtn}</button></div>${far ? '<p class="netmsg" role="status"></p>' : ''}</div>`,
+      r => { if (far) { r.querySelector('[data-a=again]').onclick = () => { au.play('click'); net.again().catch(() => toast(U().netErr.net, 'plain')); }; r.querySelector('[data-a=menu]').onclick = netLeave; return netAgain(); } r.querySelector('[data-a=again]').onclick = () => startMatch({ mode: x.mode, heroes: x.heroes, human: x.human, level: x.level }); r.querySelector('[data-a=pick]').onclick = () => select(x.mode); r.querySelector('[data-a=menu]').onclick = menu; r.querySelector('[data-a=again]').focus({ preventScroll: true }); });
     $('modal').classList.add('side-end');
   }
 
@@ -359,17 +367,17 @@
     if (body.classList.contains('in-menu')) renderMenuNav();
     if (X && X.mode !== 'demo') { hud(); paintRetro(); if (live() && ui.type === null && X.check) restHint(X); }
     if (X && X.mode === 'lesson') { const el = $('lesson'); if (el && !el.hidden) renderLessonCard(X.lesson, el.classList.contains('ok')); }
-    if (openSheet === 'pause') pause(); else if (openSheet === 'notes') notes(); else if (openSheet === 'trophies') trophies(); else if (openSheet === 'school') school();
+    if (openSheet === 'pause') pause(); else if (openSheet === 'notes') notes(); else if (openSheet === 'trophies') trophies(); else if (openSheet === 'school') school(); else if (openSheet === 'friend') friend();
   }
 
   function renderMenuNav() {
     const u = U();
-    const items = [save.match ? ['resume', u.menuResume, u.menuTurn(Math.floor(save.match.S[E.PLY] / 2) + 1)] : null, ['ai', u.menuPlay, ''], ['duo', u.menuDuo, u.menuDuoSub], ['school', u.menuSchool, save.lesson >= T.lessons.length ? u.menuDone : u.ofCount(save.lesson, T.lessons.length)], ['notes', u.menuNotes, u.menuNotesSub], ['trophies', u.menuTrophies, u.ofCount(Object.keys(save.trophies).length, T.trophies.length)]].filter(Boolean);
+    const items = [save.net ? ['back', u.netBack, u.netRoom(save.net.code)] : null, save.match ? ['resume', u.menuResume, u.menuTurn(Math.floor(save.match.S[E.PLY] / 2) + 1)] : null, ['ai', u.menuPlay, ''], ['duo', u.menuDuo, u.menuDuoSub], ['friend', u.menuFriend, u.menuFriendSub], ['school', u.menuSchool, save.lesson >= T.lessons.length ? u.menuDone : u.ofCount(save.lesson, T.lessons.length)], ['notes', u.menuNotes, u.menuNotesSub], ['trophies', u.menuTrophies, u.ofCount(Object.keys(save.trophies).length, T.trophies.length)]].filter(Boolean);
     $('menu-nav').innerHTML = items.map(([a, t, s]) => `<button data-a="${a}">${t}${s ? `<small>${s}</small>` : ''}</button>`).join('');
-    const go = { resume, ai: () => select('ai'), duo: () => select('duo'), school, notes, trophies }; $('menu-nav').querySelectorAll('button').forEach(b => { b.onclick = () => { au.init(); au.play('click'); go[b.dataset.a](); }; b.onmouseenter = () => au.play('hover'); });
+    const go = { resume, friend: () => friend(), back: netBack, ai: () => select('ai'), duo: () => select('duo'), school, notes, trophies }; $('menu-nav').querySelectorAll('button').forEach(b => { b.onclick = () => { au.init(); au.play('click'); go[b.dataset.a](); }; b.onmouseenter = () => au.play('hover'); });
   }
   function menu() {
-    closeAll(); body.className = 'in-menu'; stage.show('menu'); au.mood('menu'); au.tension(0); au.duck(1);
+    net.close(); closeAll(); body.className = 'in-menu'; stage.show('menu'); au.mood('menu'); au.tension(0); au.duck(1);
     renderMenuNav(); demo();
   }
   function demo() { const r = () => Math.floor(Math.random() * 4); const x = newMatch({ mode: 'demo', heroes: [r(), r()], human: [false, false], level: 0 }); st.ents.forEach(e => (e.y = 14)); stage.intro().then(() => { if (X === x) turn(); }); }
@@ -391,22 +399,23 @@
     const wide = innerWidth > 700 && innerHeight > 560 && !gfx.none, foot = box.parentNode.getBoundingClientRect().top; box.classList.toggle('float', wide); st.panel = box.parentNode.offsetHeight / innerHeight; // la scena si alza quando il pannello cresce
     [...box.children].forEach((b, h) => { const c = wide && gfx.project(...stage.kingSpot(h)), f = c && gfx.project(...stage.kingSpot(h, true)), p = f && [c[0], f[1]]; b.style.left = p ? p[0].toFixed(1) + 'px' : ''; b.style.top = p ? Math.min(p[1] + 10 - foot, -b.offsetHeight - 10).toFixed(1) + 'px' : ''; });
   }
-  function select(mode) {
-    closeAll(); drop(); body.className = 'in-select'; stage.show('select'); st.heroPick = save.hero; st.S = null; let who = 0; const heroes = [save.hero, mode === 'duo' ? (save.hero + 1) % 4 : pickS.foe];
+  function select(mode, info) { // host e join: partita a distanza; info descrive la stanza in cui si entra
+    net.close(); closeAll(); drop(); body.className = 'in-select'; stage.show('select'); st.heroPick = save.hero; st.S = null; let who = 0; const heroes = [save.hero, mode === 'duo' ? (save.hero + 1) % 4 : pickS.foe];
     const draw = () => {
       const h = mode === 'duo' ? heroes[who] : heroes[0], H = T.heroes[h], u = T.specials[E.ULT_OF[h]], uiT = U(); st.heroPick = h;
       const was = marks($('select'));
       show('select', `<header><h1 class="loud">${mode === 'duo' ? (who ? uiT.selDuoRed : uiT.selDuoIvory) : uiT.selChoose}</h1><button class="btn alt" data-a="back" style="margin-left:auto">${uiT.backBtn}</button></header>
       <div class="sel-foot"><div class="hpick seg" data-g="h" role="group" aria-label="${uiT.kingGroupAria}">${T.heroes.map((q, i) => `<button data-h="${i}" aria-pressed="${i === h}">${q.short}</button>`).join('')}</div><div class="hero"><h2 class="loud">${H.name}</h2><p class="bio">${H.from}. ${H.bio}</p>
         <dl><div>${ico('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>')}<div><dt>${H.passive[0]}</dt><dd>${H.passive[1]}</dd></div></div><div>${ico(u.icon)}<div><dt>${uiT.ultCost(u.name, E.COST[E.ULT_OF[h]])}</dt><dd>${u.how}</dd></div></div></dl></div>
-      <div class="opt">${mode === 'duo' ? `<p style="font-size:15px">${who ? uiT.duoIvoryPicked(T.heroes[heroes[0]].name) : uiT.duoOrder}</p>` : `<fieldset><legend>${uiT.opponent}</legend><div class="seg" data-g="f">${[['-1', uiT.surprise], ...T.heroes.map((q, i) => [i, q.short])].map(([i, n]) => `<button data-f="${i}" aria-pressed="${+i === pickS.foe}">${n}</button>`).join('')}</div></fieldset>
-        <fieldset><legend>${uiT.difficulty}</legend><div class="seg" data-g="l">${T.levels.map((q, i) => `<button data-l="${i}" aria-pressed="${i === save.level}">${q.name}</button>`).join('')}</div><p>${T.levels[save.level].text}</p></fieldset>
+      <div class="opt">${mode === 'join' ? `<p style="font-size:15px">${uiT.netFoe(T.heroes[info.hero].name, sideName(info.side), sideName(1 - info.side))}</p>` : mode === 'duo' ? `<p style="font-size:15px">${who ? uiT.duoIvoryPicked(T.heroes[heroes[0]].name) : uiT.duoOrder}</p>` : `${mode === 'host' ? '' : `<fieldset><legend>${uiT.opponent}</legend><div class="seg" data-g="f">${[['-1', uiT.surprise], ...T.heroes.map((q, i) => [i, q.short])].map(([i, n]) => `<button data-f="${i}" aria-pressed="${+i === pickS.foe}">${n}</button>`).join('')}</div></fieldset>
+        <fieldset><legend>${uiT.difficulty}</legend><div class="seg" data-g="l">${T.levels.map((q, i) => `<button data-l="${i}" aria-pressed="${i === save.level}">${q.name}</button>`).join('')}</div><p>${T.levels[save.level].text}</p></fieldset>`}
         <fieldset><legend>${uiT.color}</legend><div class="seg" data-g="s">${[uiT.sideIvoryDesc, uiT.sideRedDesc].map((n, i) => `<button data-s="${i}" aria-pressed="${i === pickS.side}">${n}</button>`).join('')}</div></fieldset>`}
-        <button class="btn" data-a="go">${mode === 'duo' && !who ? uiT.redTurnBtn : uiT.startMatchBtn}</button></div></div>`);
+        <button class="btn" data-a="go">${mode === 'duo' && !who ? uiT.redTurnBtn : mode === 'host' ? uiT.netCreate : mode === 'join' ? uiT.netEnter : uiT.startMatchBtn}</button></div></div>`);
       glide($('select'), was); followKings();
       const R = $('select'), on = (q, f) => R.querySelectorAll(q).forEach(b => (b.onclick = () => { au.play('click'); f(b); })), keep = k => { draw(); R.querySelector(k)?.focus({ preventScroll: true }); };
       on('[data-h]', b => { setHero(+b.dataset.h); keep(`[data-h="${b.dataset.h}"]`); }); on('[data-f]', b => { pickS.foe = +b.dataset.f; keep(`[data-f="${b.dataset.f}"]`); }); on('[data-l]', b => { save.level = +b.dataset.l; store(); keep(`[data-l="${b.dataset.l}"]`); }); on('[data-s]', b => { pickS.side = +b.dataset.s; keep(`[data-s="${b.dataset.s}"]`); });
       on('[data-a=back]', () => (who ? (who = 0, draw()) : menu())); on('[data-a=go]', () => {
+        if (mode === 'host' || mode === 'join') return netEnter(mode, heroes[0], info, R.querySelector('[data-a=go]'));
         if (mode === 'duo') { if (!who) { who = 1; return draw(); } return startMatch({ mode, heroes, human: [true, true] }); }
         let f = pickS.foe; if (f < 0) { f = Math.floor(Math.random() * 3); if (f >= heroes[0]) f++; } const s = pickS.side; startMatch({ mode, heroes: s ? [f, heroes[0]] : [heroes[0], f], human: [!s, !!s], level: save.level });
       });
@@ -429,11 +438,84 @@
   function school() { if (!save.lesson) return lesson(0); const u = U(), r = sheet(`<h1 class="loud">${u.menuSchool}</h1><p class="lead">${u.schoolLead}</p><ol class="lst">${T.lessons.map((l, i) => `<li class="${i < save.lesson ? 'got' : ''}"><button data-i="${i}"><span class="medal">${i < save.lesson ? ico('<path d="m6 12.500 4 4 8-9"/>') : i + 1}</span><span>${l.title}</span><small>${i < save.lesson ? u.lessonDone : ''}</small></button></li>`).join('')}</ol><div class="foot" style="margin-top:20px"><button class="btn ink" data-a="close">${u.closeBtn}</button></div>`, 'school'); r.querySelectorAll('[data-i]').forEach(b => (b.onclick = () => lesson(+b.dataset.i))); }
   function pause() {
     const u = U(), cur = L.get();
-    const r = sheet(`<h1 class="loud">${u.pauseTitle}</h1><p class="lead">${u.pauseLead}</p><div class="plist"><button data-a="close">${u.continueBtn}</button><button data-a="notes">${u.rulesBtn}</button><button data-a="quit">${u.backToMenuBtn}</button>${X && X.mode !== 'lesson' ? `<button data-a="restart">${u.restartBtn}</button>` : ''}</div><div class="lang-row" role="group" aria-label="${P().ariaLang}"><span>${P().langTitle}</span><div class="seg">${L.LANGS.map(q => `<button data-lang="${q.code}" aria-pressed="${q.code === cur}">${q.name}</button>`).join('')}</div></div>`, 'pause');
+    const r = sheet(`<h1 class="loud">${u.pauseTitle}</h1><p class="lead">${isNet() ? u.netPauseLead : u.pauseLead}</p><div class="plist"><button data-a="close">${u.continueBtn}</button><button data-a="notes">${u.rulesBtn}</button><button data-a="quit">${u.backToMenuBtn}</button>${isNet() ? (X.over ? '' : `<button data-a="resign">${u.netResign}</button>`) : X && X.mode !== 'lesson' ? `<button data-a="restart">${u.restartBtn}</button>` : ''}</div><div class="lang-row" role="group" aria-label="${P().ariaLang}"><span>${P().langTitle}</span><div class="seg">${L.LANGS.map(q => `<button data-lang="${q.code}" aria-pressed="${q.code === cur}">${q.name}</button>`).join('')}</div></div>`, 'pause');
     r.querySelector('[data-a=notes]').onclick = notes; r.querySelector('[data-a=quit]').onclick = menu;
     const b = r.querySelector('[data-a=restart]'); if (b) b.onclick = () => startMatch({ mode: X.mode, heroes: X.heroes, human: X.human, level: X.level });
+    const g = r.querySelector('[data-a=resign]'); if (g) g.onclick = () => { if (!g.dataset.sure) { g.dataset.sure = 1; g.textContent = U().netSure; return; } closeSheet(); net.quit(); };
     r.querySelectorAll('[data-lang]').forEach(lb => { lb.onclick = () => { au.play('click'); setLang(lb.dataset.lang); }; });
   }
+
+  // ---------- a distanza ----------
+  const netWho = s => { const q = net.s, u = U(); return X.human[s] ? (q && q.offline ? u.netOffline : P().you) : !q || q.offline || q.on[s] ? u.netFriend : q.left[s] ? u.netGone : u.netAway; };
+  const fromCode = t => { const c = String(t).toUpperCase().split('#').pop().replace(/[^0-9A-Z]/g, ''); return c.slice(0, 5); };
+  const roomLink = code => `${location.origin}${location.pathname}#${code}`;
+  function keepNet(v) { save.net = v; store(); }
+  function friend(msg = '', code = '') {
+    if (location.protocol === 'file:') { location.href = 'https://luis.al/chess2/#friend'; return; } // aperto dal disco non c'è un server: si va al sito
+    const u = U(), r = sheet(`<h1 class="loud">${u.menuFriend}</h1><p class="lead">${save.net ? u.netOpen(save.net.code) : u.netLead}</p>
+      <div class="duel"><section><h2>${u.netNew}</h2><p>${u.netNewText}</p><button class="btn ink" data-a="host">${u.netCreate}</button></section>
+      <form><h2><label for="code">${u.netHave}</label></h2><input id="code" class="code" value="${code}" placeholder="K7QXM" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"><button class="btn ink">${u.netJoin}</button></form></div>
+      <p class="netmsg bad" role="alert">${msg}</p><div class="foot">${save.net ? `<button class="btn" data-a="back">${u.netBack}</button>` : ''}<button class="btn line" data-a="close">${u.closeBtn}</button></div>`, 'friend');
+    const inp = r.querySelector('#code'); inp.oninput = () => { inp.value = fromCode(inp.value); r.querySelector('.netmsg').textContent = ''; };
+    r.querySelector('[data-a=host]').onclick = () => { au.play('click'); select('host'); }; const k = r.querySelector('[data-a=back]'); if (k) k.onclick = () => { au.play('click'); netBack(); };
+    r.querySelector('form').onsubmit = e => { e.preventDefault(); au.play('click'); if (inp.value.length < 5) { r.querySelector('.netmsg').textContent = U().netErr.short; return inp.focus(); } joinRoom(inp.value); };
+    if (msg || code) inp.focus(); else r.querySelector('[data-a=host]').focus({ preventScroll: true });
+  }
+  async function joinRoom(code) {
+    if (save.net && save.net.code === code) return netBack(); const u = U();
+    try { const i = await net.look(code); if (!i.open) throw { why: 'taken' }; select('join', i); } catch (e) { friend(u.netErr[e.why] || u.netErr.net, code); }
+  }
+  async function netEnter(how, hero, info, btn) {
+    btn.disabled = true; const old = save.net;
+    try { const r = how === 'host' ? await net.create(hero, pickS.side) : await net.join(info.code, hero); if (old) net.leave(old); keepNet({ code: r.code, token: r.token }); history.replaceState(null, '', location.pathname); net.open(save.net); }
+    catch (e) { btn.disabled = false; toast(U().netErr[e.why] || U().netErr.net, 'plain', 4200); }
+  }
+  function netBack() { if (!save.net) return menu(); closeSheet(); history.replaceState(null, '', location.pathname); net.open(save.net); }
+  function netLeave() { net.leave(net.s || save.net); keepNet(null); menu(); }
+  function waitRoom(code) {
+    const u = U(), link = roomLink(code);
+    modal(`<div class="paper wait" role="dialog" aria-label="${u.netReady}"><h1 class="loud">${u.netReady}</h1><p class="lead">${u.netReadyText}</p><p class="bigcode" aria-label="${[...code].join(' ')}">${[...code].map(c => `<b>${c}</b>`).join('')}</p><p class="link">${link.replace(/^https?:\/\//, '')}</p>
+      <div class="foot"><button class="btn ink" data-a="copy">${u.netCopy}</button>${navigator.share ? `<button class="btn" data-a="share">${u.netShare}</button>` : ''}<button class="btn line" data-a="drop">${u.netDrop}</button></div><p class="netmsg live" role="status">${u.netWaiting}</p></div>`, r => {
+      const c = r.querySelector('[data-a=copy]'), s = r.querySelector('[data-a=share]');
+      c.onclick = async () => { au.play('click'); try { await navigator.clipboard.writeText(link); c.textContent = U().netCopied; } catch (e) { getSelection().selectAllChildren(r.querySelector('.link')); } };
+      if (s) s.onclick = () => navigator.share({ title: 'Chess 2', text: U().netInvite(code), url: link }).catch(() => {}); r.querySelector('[data-a=drop]').onclick = netLeave;
+    });
+  }
+  net.onState = (s, fresh, more) => {
+    if (s.offline) { if (isNet() && !X.over) hud(); return; } wake();
+    if (document.hidden && more && s.g) document.title = U().netYourTurn;
+    if (!s.g) { if (!$('modal').querySelector('.wait')) waitRoom(s.code); return; }
+    if (fresh || !isNet()) return netGame(s);
+    hud(); if (X.over) return netAgain(); if (s.end && s.end.why === 'quit' && !X.anim) netOver();
+  };
+  net.onLost = (why, old) => {
+    const u = U(), moved = why === 'moved'; if (!moved) keepNet(null); if (X && X.mode === 'net') X.over = true;
+    modal(`<div class="paper" role="dialog"><h1 class="loud">${moved ? u.netMovedTitle : u.netLostTitle}</h1><p class="lead">${moved ? u.netMovedText : u.netLostText}</p><div class="foot">${moved ? `<button class="btn ink" data-a="here">${u.netHere}</button>` : ''}<button class="btn ${moved ? 'line' : 'ink'}" data-a="menu">${u.menuBtn}</button></div></div>`, r => {
+      r.querySelector('[data-a=menu]').onclick = menu; if (moved) r.querySelector('[data-a=here]').onclick = () => { drop(); closeModal(); net.open(old); };
+    });
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = 'Chess 2: The Videogame'; });
+  function netOver() { // la partita è finita, sulla scacchiera o perché uno ha abbandonato
+    const x = X; if (x.mode !== 'net') return false; if (x.over) return true; const e = net.s && net.s.g === x.g && net.s.end;
+    if (x.S[E.WIN] < 0) { if (!e || e.why !== 'quit') return false; x.S = x.S.slice(); x.S[E.WIN] = e.win; } finish(); return true;
+  }
+  function netAgain() { // stato della rivincita nella schermata finale
+    const s = net.s, b = $('modal').querySelector('[data-a=again]'), p = $('modal').querySelector('.netmsg'); if (!s || !b || !p) return; const u = U(), gone = s.left[1 - s.side], mine = s.again[s.side];
+    b.disabled = gone || mine; p.textContent = gone ? u.netNoAgain : mine ? u.netAgainWait : s.again[1 - s.side] ? u.netAgainAsk : u.netSwap;
+  }
+  function netGame(s) { // ricostruisce la partita dagli eventi: così ci si può ricollegare in qualunque momento
+    const o = { mode: 'net', heroes: s.heroes, human: [s.side === 0, s.side === 1], road: s.road, g: s.g, S: E.newGame(...s.heroes), log: [], patches: [], evals: [0], last: null, pxPly: -1, mid: false, ni: 0, resume: s.ev.length > 0 || !!s.end, stats: { loads: 0, spent: [0, 0], spec: [0, 0], took: [[], []], pins: [0, 0], gambit: [0, 0] } };
+    const step = m => { const D = E.apply(o.S, m); book(o, o.S, m, D); o.mid = E.mType(m) === M.PIN; o.S = D; if (!o.mid) o.evals.push(E.evaluate(D) * (D[E.TURN] ? -1 : 1)); };
+    while (o.S[E.WIN] < 0) {
+      const ply = o.S[E.PLY];
+      if (E.patchDue(o.S) && o.pxPly !== ply) { const n = ply / 12; if (o.road[n - 1]) { const e = s.ev[o.ni]; if (!e) break; o.ni++; o.S = E.applyPatch(o.S, e.px); o.patches.push(e.px); o.log.push({ px: e.px, v: `2.${n}` }); } o.pxPly = ply; }
+      if (!E.genMoves(o.S).length) { if (o.ni >= s.ev.length) break; step(E.mv(M.PASS, 0)); continue; }
+      const e = s.ev[o.ni]; if (!e) break; o.ni++; step(e.m);
+    }
+    startMatch(o);
+  }
+  function fromLink() { const h = location.hash.slice(1); if (!h) return; if (!body.classList.contains('in-menu')) menu(); if (h === 'friend') return friend(); if (/^[0-9A-Za-z]{5}$/.test(h)) joinRoom(h.toUpperCase()); }
+  addEventListener('hashchange', () => { if (!isNet() || X.over) fromLink(); });
 
   // ---------- grafica originale (600 d.C.) ----------
   const cells = []; (() => { const R = $('rboard'); for (let i = 0; i < 64; i++) { const b = document.createElement('button'); b.tabIndex = -1; R.append(b); cells.push(b); b.onclick = () => click(b.sq); b.onmouseenter = () => { if (st.hov !== b.sq) { st.hov = b.sq; paint(); } }; } })();
@@ -497,7 +579,7 @@
     const idle = t - awake;
     if (stage.shot === 'menu' || stage.shot === 'select') return idle > 30000 ? 0 : stage.shot === 'select' && idle < 900 ? 60 : 30;
     if (stage.moving || floats.length || idle < (ui.sel >= 0 ? 5000 : 1500)) return 60;
-    return idle > 10000 && (live() || !$('modal').hidden || X && X.mode === 'lesson') ? 0 : 30;
+    return idle > 10000 && (live() || !$('modal').hidden || isNet() && !X.anim || X && X.mode === 'lesson') ? 0 : 30;
   }
   function tick(raw) { stage.frame(raw); if (!(body.classList.contains('retro') && !body.classList.contains('cine')) || stage.st.flash > .1) stage.draw(); stepFloats(raw); followKings(); }
   function loop(t) {
@@ -508,6 +590,6 @@
     tick(raw);
   }
   $('logo').innerHTML = `<b>CHESS</b>${two('#E63A20')}<span class="vg">The<br>Video<br>game</span>`;
-  applyLang(); tools(); menu(); stage.snapCam(); gfx.fx.warm(); requestAnimationFrame(loop);
-  window.chess2 = { get X() { return X; }, E, stage, gfx, ui, click, ability, commit, startMatch, select, lesson, menu, tick, retro, save, setLang };
+  applyLang(); tools(); menu(); stage.snapCam(); gfx.fx.warm(); requestAnimationFrame(loop); fromLink();
+  window.chess2 = { net, get X() { return X; }, E, stage, gfx, ui, click, ability, commit, startMatch, select, lesson, menu, tick, retro, save, setLang };
 })();

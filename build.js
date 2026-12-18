@@ -2,7 +2,7 @@
    Con "node build.js web" crea anche dist/chess2/ per luis.al/chess2/: file separati, perché lì il codice incorporato è vietato (CSP). */
 const fs = require('fs'), path = require('path'), rd = f => fs.readFileSync(path.join(__dirname, 'src', f), 'utf8');
 const Meshes = new Function(rd('mesh.js') + ';return Meshes')();
-const app = ['mesh.js', 'gfx.js', 'audio.js', 'i18n.js', 'data.js', 'stage.js', 'game.js'].map(rd).join('\n');
+const app = ['mesh.js', 'gfx.js', 'audio.js', 'i18n.js', 'data.js', 'stage.js', 'net.js', 'game.js'].map(rd).join('\n');
 for (const s of [app, rd('engine.js')]) { new Function(s.replace(/^/, '')); if (/<\/script/i.test(s)) throw new Error('</script> nei sorgenti'); }
 const out = rd('shell.html').replace('/*TWO*/', () => Meshes.twoPath(100)).replace('/*CSS*/', () => rd('style.css')).replace('/*ENGINE*/', () => rd('engine.js')).replace('/*APP*/', () => app);
 fs.writeFileSync(path.join(__dirname, 'index.html'), out);
