@@ -3175,7 +3175,7 @@ const createStage = (canvas, gfx, au, calm) => {
     S: null, mode: 'board', heroPick: 0, night: 0, nightGoal: 0, pulse: [0, 0, 0, 0], cyl: 0, flash: 0, flashCol: [1, 1, 1], ab: 0, sat: 1, shake: 0, userYaw: 0, userPitch: 0, userZoom: 1, flip: 0, top: false,
   };
   const cam = { yaw: .5, pitch: .2, dist: 30, x: 0, y: 1, z: 0, sx: 0, sy: 0 };
-  let goal = { ...cam }, cine = null, shot = 'menu';
+  let goal = { ...cam }, cine = null, shot = 'menu', spin = null;
 
   const aspect = () => canvas.clientWidth / max(1, canvas.clientHeight);
   const FOV = .5, TF = Math.tan(FOV / 2);
@@ -3189,8 +3189,13 @@ const createStage = (canvas, gfx, au, calm) => {
   function stepCamera(dt) {
     goal = { ...aim(), ...(cine || {}) };
     const k = 1 - Math.exp(-dt * (cine ? cine.speed || 5 : shot === 'board' ? 4.2 : 2.6));
-    let dy = goal.yaw - cam.yaw; if (shot !== 'menu' && !cine) { dy = ((dy + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI; }
-    cam.yaw += dy * k;
+    let dy = goal.yaw - cam.yaw; if (shot !== 'menu' && !cine) { dy = ((dy + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI; cam.yaw = goal.yaw - dy; }
+    let turn = dy * k;
+    if (spin !== null && !cine) { // giro di turno: parte piano, gira a velocità costante, si posa
+      if (calm) turn = dy; else { spin = min(4.4, spin + dt * 12); turn = max(-spin * dt, min(spin * dt, turn)); }
+      if (abs(dy) < .12) spin = null; // da qui si può già muovere
+    }
+    cam.yaw += turn;
     for (const q of ['pitch', 'dist', 'x', 'y', 'z', 'sx', 'sy']) cam[q] += (goal[q] - cam[q]) * k;
   }
   const focusOn = (sq, o = {}) => { if (calm) return; const [x, z] = pos(sq); cine = { x: x * .75, y: .3, z: z * .75, dist: (o.dist || 13.5) * max(1, 1.1 / aspect()), pitch: o.pitch ?? .62, yaw: st.flip + st.userYaw + (o.yaw ?? (x > 0 ? .22 : -.22)), sx: 0, sy: 0, speed: o.speed || 5 }; };
@@ -3458,7 +3463,8 @@ const createStage = (canvas, gfx, au, calm) => {
   const api = {
     st, play, build, sync, intro, remember, at, pos, tween, wait, ease, frame, draw, pick, focusOn, unfocus, kick, desync: 0, onEvent: () => {},
     kingSpot(h, front) { const gap = min(2.3, 1.6 * max(1, aspect())); return [(h - 1.5) * gap, 0, .4 + st.podium[h].k * .9 + (front ? .6 * (1.12 + st.podium[h].k * .3) : 0)]; },
-    show(s) { shot = s; cine = null; }, get shot() { return shot; }, get slow() { return slow; }, hurry(v) { hurry = v; },
+    turnTo(yaw) { if (st.flip === yaw) return false; st.flip = yaw; spin = 0; return true; }, get turning() { return spin !== null; }, // gira la scacchiera verso chi muove
+    show(s) { shot = s; cine = null; spin = null; }, get shot() { return shot; }, get slow() { return slow; }, hurry(v) { hurry = v; },
     abort() { tweens.clear(); slow = 1; hurry = 1; freeze = 0; cine = null; st.nightGoal = 0; st.props = []; gfx.fx.clear(); },
     snapCam() { Object.assign(cam, aim()); }, cam,
   };
@@ -3509,7 +3515,7 @@ const createStage = (canvas, gfx, au, calm) => {
   let X = null;
   const ui = { sel: -1, type: null, seq: [], opts: new Map(), hint: null, cursor: -1 };
   const me = () => X.S[E.TURN], human = () => X && X.human[me()], live = () => X && !X.busy && human();
-  const view = () => X.mode === 'duo' ? 0 : X.human[1] && !X.human[0] ? 1 : 0;
+  const view = () => X.mode === 'duo' ? (st.flip > 1 ? 1 : 0) : X.human[1] && !X.human[0] ? 1 : 0;
   const round = S => Math.floor(S[E.PLY] / 2) + 1;
   const sideName = s => P().sideName(s);
 
@@ -3518,7 +3524,7 @@ const createStage = (canvas, gfx, au, calm) => {
     const S = o.S || E.newGame(...o.heroes);
     X = { mode: o.mode, heroes: o.heroes, human: o.human, level: o.level ?? 1, S, road: o.road || E.roadmap(), patches: o.patches || [], pxPly: o.pxPly ?? -1, log: o.log || [], evals: o.evals || [0], last: o.last || null, busy: true, mid: false,
       hist: [], stats: o.stats || { loads: 0, spent: [0, 0], spec: [0, 0], took: [[], []], pins: [0, 0], gambit: [0, 0] }, lesson: o.lesson, quipAt: 0, check: [] };
-    stage.build(S, o.ents); st.flip = view() ? Math.PI : 0; st.userYaw = st.userPitch = 0; st.userZoom = 1; st.sel = st.hov = -1; clearSel();
+    stage.build(S, o.ents); st.flip = (o.mode === 'duo' ? S[E.TURN] : view()) ? Math.PI : 0; st.userYaw = st.userPitch = 0; st.userZoom = 1; st.sel = st.hov = -1; clearSel();
     return X;
   }
   function drop() { stopAI(); stage.abort(); X = null; $('floats').innerHTML = ''; $('banner').innerHTML = ''; body.classList.remove('cine'); floats.length = 0; }
@@ -3533,6 +3539,11 @@ const createStage = (canvas, gfx, au, calm) => {
 
   async function turn() {
     const x = X; if (!x) return;
+    if (x.mode === 'duo' && !x.mid && st.flip !== (me() ? Math.PI : 0)) { // in due sullo stesso schermo: la scacchiera gira verso chi deve muovere
+      x.busy = true; await wait(260); if (X !== x) return;
+      stage.turnTo(me() ? Math.PI : 0); au.play('hover'); paint(); hud();
+      for (const t0 = performance.now(); stage.turning && !gfx.none && !body.classList.contains('retro') && performance.now() - t0 < 2500;) { await wait(40); if (X !== x) return; }
+    }
     if (E.patchDue(x.S) && x.pxPly !== x.S[E.PLY]) { x.pxPly = x.S[E.PLY]; await patchEvent(); if (X !== x) return; }
     x.legal = E.genMoves(x.S); findCheck(); hud(); mood();
     if (!x.legal.length) { toast(U().noMovesPass, 'plain'); return commit(E.mv(M.PASS, 0)); }
@@ -3916,7 +3927,7 @@ const createStage = (canvas, gfx, au, calm) => {
   }
   function act(a) {
     au.init(); if (a === 'undo') return undo(); if (a === 'retro') return retro(); if (a === 'pause') { au.play('click'); return pause(); } if (a === 'hint') return askHint();
-    if (a === 'top') { st.top = !st.top; st.userPitch = 0; au.play('click'); tools(); } if (a === 'music' || a === 'sfx') { save[a] = !save[a]; au.set(a, save[a]); store(); au.play('click'); tools(); } if (a === 'flip') { st.flip = st.flip ? 0 : Math.PI; paint(); }
+    if (a === 'top') { st.top = !st.top; st.userPitch = 0; au.play('click'); tools(); } if (a === 'music' || a === 'sfx') { save[a] = !save[a]; au.set(a, save[a]); store(); au.play('click'); tools(); } if (a === 'flip') { stage.turnTo(st.flip ? 0 : Math.PI); paint(); if (X && X.mode === 'duo') hud(); }
   }
   $('bar').addEventListener('click', e => { const b = e.target.closest('[data-ty]'); if (b) ability(+b.dataset.ty); });
   $('bar').addEventListener('mouseover', e => { const b = e.target.closest('[data-ty]'); if (!b || ui.type !== null || !X) return; const s = T.specials[+b.dataset.ty]; hint(`<b>${s.name}</b> (${s.piece}). ${s.how} ${paths(+b.dataset.ty).length && live() ? '' : `<em>${cap(whyNot(+b.dataset.ty))}.</em>`}`); });

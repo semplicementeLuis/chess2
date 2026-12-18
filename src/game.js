@@ -42,7 +42,7 @@
   let X = null;
   const ui = { sel: -1, type: null, seq: [], opts: new Map(), hint: null, cursor: -1 };
   const me = () => X.S[E.TURN], human = () => X && X.human[me()], live = () => X && !X.busy && human();
-  const view = () => X.mode === 'duo' ? 0 : X.human[1] && !X.human[0] ? 1 : 0;
+  const view = () => X.mode === 'duo' ? (st.flip > 1 ? 1 : 0) : X.human[1] && !X.human[0] ? 1 : 0;
   const round = S => Math.floor(S[E.PLY] / 2) + 1;
   const sideName = s => P().sideName(s);
 
@@ -51,7 +51,7 @@
     const S = o.S || E.newGame(...o.heroes);
     X = { mode: o.mode, heroes: o.heroes, human: o.human, level: o.level ?? 1, S, road: o.road || E.roadmap(), patches: o.patches || [], pxPly: o.pxPly ?? -1, log: o.log || [], evals: o.evals || [0], last: o.last || null, busy: true, mid: false,
       hist: [], stats: o.stats || { loads: 0, spent: [0, 0], spec: [0, 0], took: [[], []], pins: [0, 0], gambit: [0, 0] }, lesson: o.lesson, quipAt: 0, check: [] };
-    stage.build(S, o.ents); st.flip = view() ? Math.PI : 0; st.userYaw = st.userPitch = 0; st.userZoom = 1; st.sel = st.hov = -1; clearSel();
+    stage.build(S, o.ents); st.flip = (o.mode === 'duo' ? S[E.TURN] : view()) ? Math.PI : 0; st.userYaw = st.userPitch = 0; st.userZoom = 1; st.sel = st.hov = -1; clearSel();
     return X;
   }
   function drop() { stopAI(); stage.abort(); X = null; $('floats').innerHTML = ''; $('banner').innerHTML = ''; body.classList.remove('cine'); floats.length = 0; }
@@ -66,6 +66,11 @@
 
   async function turn() {
     const x = X; if (!x) return;
+    if (x.mode === 'duo' && !x.mid && st.flip !== (me() ? Math.PI : 0)) { // in due sullo stesso schermo: la scacchiera gira verso chi deve muovere
+      x.busy = true; await wait(260); if (X !== x) return;
+      stage.turnTo(me() ? Math.PI : 0); au.play('hover'); paint(); hud();
+      for (const t0 = performance.now(); stage.turning && !gfx.none && !body.classList.contains('retro') && performance.now() - t0 < 2500;) { await wait(40); if (X !== x) return; }
+    }
     if (E.patchDue(x.S) && x.pxPly !== x.S[E.PLY]) { x.pxPly = x.S[E.PLY]; await patchEvent(); if (X !== x) return; }
     x.legal = E.genMoves(x.S); findCheck(); hud(); mood();
     if (!x.legal.length) { toast(U().noMovesPass, 'plain'); return commit(E.mv(M.PASS, 0)); }
@@ -449,7 +454,7 @@
   }
   function act(a) {
     au.init(); if (a === 'undo') return undo(); if (a === 'retro') return retro(); if (a === 'pause') { au.play('click'); return pause(); } if (a === 'hint') return askHint();
-    if (a === 'top') { st.top = !st.top; st.userPitch = 0; au.play('click'); tools(); } if (a === 'music' || a === 'sfx') { save[a] = !save[a]; au.set(a, save[a]); store(); au.play('click'); tools(); } if (a === 'flip') { st.flip = st.flip ? 0 : Math.PI; paint(); }
+    if (a === 'top') { st.top = !st.top; st.userPitch = 0; au.play('click'); tools(); } if (a === 'music' || a === 'sfx') { save[a] = !save[a]; au.set(a, save[a]); store(); au.play('click'); tools(); } if (a === 'flip') { stage.turnTo(st.flip ? 0 : Math.PI); paint(); if (X && X.mode === 'duo') hud(); }
   }
   $('bar').addEventListener('click', e => { const b = e.target.closest('[data-ty]'); if (b) ability(+b.dataset.ty); });
   $('bar').addEventListener('mouseover', e => { const b = e.target.closest('[data-ty]'); if (!b || ui.type !== null || !X) return; const s = T.specials[+b.dataset.ty]; hint(`<b>${s.name}</b> (${s.piece}). ${s.how} ${paths(+b.dataset.ty).length && live() ? '' : `<em>${cap(whyNot(+b.dataset.ty))}.</em>`}`); });

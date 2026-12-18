@@ -21,7 +21,7 @@ const createStage = (canvas, gfx, au, calm) => {
     S: null, mode: 'board', heroPick: 0, night: 0, nightGoal: 0, pulse: [0, 0, 0, 0], cyl: 0, flash: 0, flashCol: [1, 1, 1], ab: 0, sat: 1, shake: 0, userYaw: 0, userPitch: 0, userZoom: 1, flip: 0, top: false,
   };
   const cam = { yaw: .5, pitch: .2, dist: 30, x: 0, y: 1, z: 0, sx: 0, sy: 0 };
-  let goal = { ...cam }, cine = null, shot = 'menu';
+  let goal = { ...cam }, cine = null, shot = 'menu', spin = null;
 
   const aspect = () => canvas.clientWidth / max(1, canvas.clientHeight);
   const FOV = .5, TF = Math.tan(FOV / 2);
@@ -35,8 +35,13 @@ const createStage = (canvas, gfx, au, calm) => {
   function stepCamera(dt) {
     goal = { ...aim(), ...(cine || {}) };
     const k = 1 - Math.exp(-dt * (cine ? cine.speed || 5 : shot === 'board' ? 4.2 : 2.6));
-    let dy = goal.yaw - cam.yaw; if (shot !== 'menu' && !cine) { dy = ((dy + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI; }
-    cam.yaw += dy * k;
+    let dy = goal.yaw - cam.yaw; if (shot !== 'menu' && !cine) { dy = ((dy + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI; cam.yaw = goal.yaw - dy; }
+    let turn = dy * k;
+    if (spin !== null && !cine) { // giro di turno: parte piano, gira a velocità costante, si posa
+      if (calm) turn = dy; else { spin = min(4.4, spin + dt * 12); turn = max(-spin * dt, min(spin * dt, turn)); }
+      if (abs(dy) < .12) spin = null; // da qui si può già muovere
+    }
+    cam.yaw += turn;
     for (const q of ['pitch', 'dist', 'x', 'y', 'z', 'sx', 'sy']) cam[q] += (goal[q] - cam[q]) * k;
   }
   const focusOn = (sq, o = {}) => { if (calm) return; const [x, z] = pos(sq); cine = { x: x * .75, y: .3, z: z * .75, dist: (o.dist || 13.5) * max(1, 1.1 / aspect()), pitch: o.pitch ?? .62, yaw: st.flip + st.userYaw + (o.yaw ?? (x > 0 ? .22 : -.22)), sx: 0, sy: 0, speed: o.speed || 5 }; };
@@ -304,7 +309,8 @@ const createStage = (canvas, gfx, au, calm) => {
   const api = {
     st, play, build, sync, intro, remember, at, pos, tween, wait, ease, frame, draw, pick, focusOn, unfocus, kick, desync: 0, onEvent: () => {},
     kingSpot(h, front) { const gap = min(2.3, 1.6 * max(1, aspect())); return [(h - 1.5) * gap, 0, .4 + st.podium[h].k * .9 + (front ? .6 * (1.12 + st.podium[h].k * .3) : 0)]; },
-    show(s) { shot = s; cine = null; }, get shot() { return shot; }, get slow() { return slow; }, hurry(v) { hurry = v; },
+    turnTo(yaw) { if (st.flip === yaw) return false; st.flip = yaw; spin = 0; return true; }, get turning() { return spin !== null; }, // gira la scacchiera verso chi muove
+    show(s) { shot = s; cine = null; spin = null; }, get shot() { return shot; }, get slow() { return slow; }, hurry(v) { hurry = v; },
     abort() { tweens.clear(); slow = 1; hurry = 1; freeze = 0; cine = null; st.nightGoal = 0; st.props = []; gfx.fx.clear(); },
     snapCam() { Object.assign(cam, aim()); }, cam,
   };
