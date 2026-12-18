@@ -112,7 +112,7 @@ body:not(.in-game) #hud{visibility:hidden;transition:opacity .3s,visibility 0s .
 #bars::before{top:0;transform:translateY(-101%)}#bars::after{bottom:0;transform:translateY(101%)}body.cine #bars::before,body.cine #bars::after{transform:none}
 
 /* ---------- schermate ---------- */
-.screen{position:fixed;inset:0;z-index:6;animation:fade .25s}
+.screen{position:fixed;inset:0;z-index:6;animation:fade .25s}#sheet{animation:none}
 @keyframes fade{from{opacity:0}}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--sun);color:var(--ink);font-weight:700;font-size:17px;border-radius:13px;padding:13px 24px;transition:transform .12s,filter .15s}
 .btn:hover{filter:brightness(1.08)}.btn:active{transform:translateY(2px)}.btn.alt{background:#232180;color:var(--ivory)}.btn.ink{background:var(--ink);color:var(--ivory)}
@@ -147,7 +147,7 @@ body:not(.in-game) #hud{visibility:hidden;transition:opacity .3s,visibility 0s .
 @container (min-width:540px){.opt fieldset{position:relative;padding-left:116px}.opt legend{position:absolute;left:0;top:11px;padding:0}.opt .btn{margin-left:116px}}
 #sheet,#modal{display:grid;place-items:center;padding:20px;background:rgba(21,19,74,.72);overflow:auto}
 .paper{background:var(--ivory);color:var(--ink);border-radius:20px;padding:clamp(22px,4vmin,44px);width:min(760px,100%);max-height:calc(100dvh - 40px);overflow:auto;user-select:text;-webkit-user-select:text}
-.paper.rise{animation:rise .32s cubic-bezier(.2,.9,.3,1)}@keyframes rise{from{transform:translateY(18px);opacity:0}}
+.paper.rise{animation:rise .32s cubic-bezier(.2,.9,.3,1)}@keyframes rise{from{transform:translateY(18px)}}
 .paper h1{font-size:clamp(38px,7vmin,68px);margin-bottom:6px}.paper h2{font-size:20px;margin:26px 0 8px;font-weight:700}.paper p{max-width:66ch}.paper .lead{font-size:17px}
 .paper ul{padding-left:1.1em;margin:0;display:grid;gap:7px;max-width:68ch}.paper li::marker{color:var(--red)}
 .paper .foot{position:sticky;bottom:calc(-1*clamp(22px,4vmin,44px));background:var(--ivory);padding:16px 0 clamp(16px,3vmin,28px);margin-bottom:calc(-1*clamp(22px,4vmin,44px));display:flex;gap:10px;flex-wrap:wrap}
@@ -212,4 +212,5 @@ body.retro #floats{display:none}
 @media (max-aspect-ratio:6/5) and (min-width:701px){#menu{justify-content:flex-end;padding-bottom:calc(5vh + var(--safe-b))}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}.bn{animation:none}.bn>*{animation:none}}
 @media (max-height:560px) and (min-width:701px){.sel-foot{max-height:64vh;overflow:auto}.sel-foot::before{display:none}.hpick button{padding:.6em 1.1em;font-size:16px}}
-.nap *{animation-play-state:paused!important}
+/* a riposo si ferma solo il lampeggio delle mosse: le finestre devono poter comparire */
+.nap .slot.ready::after{animation-play-state:paused}
