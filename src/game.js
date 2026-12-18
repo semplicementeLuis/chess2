@@ -27,8 +27,9 @@
   const run = d => d.type === 'think' ? E.think(d.S, d.opts) : E.choosePatch(d.S, d.pair, d.chooser, d.ms);
   function startWorker() {
     try {
-      const src = $('engine-src').textContent + `\nconst run=${run.toString().replace(/\bE\./g, 'Engine.')};onmessage=e=>postMessage({id:e.data.id,r:run(e.data)});`;
-      worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      const url = $('engine-src').dataset.url; // versione per il web: file separati, niente codice incorporato
+      const src = url ? '' : $('engine-src').textContent + `\nconst run=${run.toString().replace(/\bE\./g, 'Engine.')};onmessage=e=>postMessage({id:e.data.id,r:run(e.data)});`;
+      worker = new Worker(url || URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
       worker.onmessage = e => { const f = jobs.get(e.data.id); jobs.delete(e.data.id); if (f) f(e.data.r); };
       worker.onerror = e => { console.warn('worker non disponibile', e.message); worker = null; for (const [, f] of jobs) f(null); jobs.clear(); };
     } catch (e) { worker = null; }
@@ -382,8 +383,8 @@
   // sugli schermi larghi i nomi stanno ai piedi dei Re e li seguono
   function followKings() {
     if (stage.shot !== 'select' || $('select').hidden) return; const box = $('select').querySelector('.hpick'); if (!box) return;
-    const wide = innerWidth > 900 && innerWidth > innerHeight * 1.2 && !gfx.none; box.classList.toggle('float', wide); st.panel = box.parentNode.offsetHeight / innerHeight; // la scena si alza quando il pannello cresce
-    [...box.children].forEach((b, h) => { const p = wide && gfx.project(...stage.kingSpot(h)); b.style.left = p ? p[0].toFixed(1) + 'px' : ''; });
+    const wide = innerWidth > 700 && innerHeight > 560 && !gfx.none, foot = box.parentNode.getBoundingClientRect().top; box.classList.toggle('float', wide); st.panel = box.parentNode.offsetHeight / innerHeight; // la scena si alza quando il pannello cresce
+    [...box.children].forEach((b, h) => { const c = wide && gfx.project(...stage.kingSpot(h)), f = c && gfx.project(...stage.kingSpot(h, true)), p = f && [c[0], f[1]]; b.style.left = p ? p[0].toFixed(1) + 'px' : ''; b.style.top = p ? Math.min(p[1] + 10 - foot, -b.offsetHeight - 10).toFixed(1) + 'px' : ''; });
   }
   function select(mode) {
     closeAll(); drop(); body.className = 'in-select'; stage.show('select'); st.heroPick = save.hero; st.S = null; let who = 0; const heroes = [save.hero, mode === 'duo' ? (save.hero + 1) % 4 : pickS.foe];

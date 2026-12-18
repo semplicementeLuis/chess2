@@ -136,9 +136,11 @@ body:not(.in-game) #hud{visibility:hidden;transition:opacity .3s,visibility 0s .
 .paper .seg button[aria-pressed=true]{color:var(--ivory)}.paper .seg button[aria-pressed=true]::before{background:var(--ink)}
 .hpick{grid-column:1/-1;justify-self:start}
 .hpick.float{position:absolute;grid-column:auto;left:0;top:0;height:0;padding:0;z-index:1}
-.sel-foot:has(.float){padding-top:46px}
-.hpick.float button{position:absolute;top:0;transform:translate(-50%,-50%);white-space:nowrap;padding:.5em 1.1em;font-size:var(--t);font-weight:600}
-.hpick.float button::before{background:#232180}.hpick.float button:hover::before{background:var(--ultra)}.hpick.float button[aria-pressed=true]::before{background:var(--sun)}
+/* il nome sta ai piedi del suo Re, grande abbastanza da leggersi da lontano */
+.hpick.float button{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap;padding:.5em 1.15em;font-size:clamp(17px,.9vw + 8px,25px);font-weight:600;color:var(--ivory)}
+.hpick.float button::before{border-radius:14px;background:var(--ink);box-shadow:inset 0 0 0 2px var(--ivory)}
+.hpick.float button:hover{color:var(--ivory)}.hpick.float button:hover::before{background:var(--ultra)}
+.hpick.float button[aria-pressed=true]{color:var(--ink)}.hpick.float button[aria-pressed=true]::before{background:var(--sun);box-shadow:none}
 .opt{display:grid;gap:12px;align-content:start;container-type:inline-size}.opt fieldset{border:0;padding:0;min-width:0}.opt legend{padding:0 0 6px;font-weight:600;font-size:.94em}
 .opt p{font-size:.87em;color:var(--lilac);margin:6px 0 0 4px;min-height:1.4em}.opt .btn{margin-top:6px;padding:15px 24px;font-size:1.1em}
 @container (max-width:539px){.seg[data-g=f] button:first-child{flex-basis:100%}.opt .seg button{padding:.5em .4em}}
@@ -204,8 +206,9 @@ body.retro #floats{display:none}
   .plate{width:176px;min-height:0;padding:8px 10px 8px 46px}.plate::before,.plate .em{width:38px}.plate .em{font-size:22px;top:10px}.pips i{width:8px;height:8px;flex:none}.pips{margin:6px 0 3px;gap:2px}.took{font-size:12px;min-height:0}.plate h2{white-space:nowrap;font-size:14px}.plate h2 span{display:none}
   #plate-bot{bottom:calc(98px + var(--safe-b))}#hint{font-size:13px;max-width:94vw;margin-left:0}#dock{width:100%}#bar{width:calc(100% - 16px)}.slot,.slot.ult{width:auto;flex:1;height:58px}.slot .nm,.slot .ky,.slot .qk{display:none}.slot svg{font-size:24px}.slot .co{top:2px;right:2px;min-width:16px;height:16px;line-height:16px;font-size:11px}
   #hint{position:absolute;bottom:calc(100% + 100px)}#tools{width:168px;height:44px}#tools .first{margin-left:5px}#tools .first::before{left:-3px}#side{top:78px}#tools .opt-b{display:none}
-  .sel-foot{grid-template-columns:minmax(0,1fr);gap:14px;max-height:62vh;overflow:auto}.sel-foot::before{display:none}.px-cards{grid-template-columns:1fr}.px{min-height:0;padding:16px}#select h1{font-size:30px}.sel-foot{padding-top:16px}.hpick{justify-self:stretch}.hpick button{padding:.5em .3em;font-size:14px}.hero .bio{margin:4px 0 12px}
+  .sel-foot{grid-template-columns:minmax(0,1fr);gap:14px;max-height:62vh;overflow:auto}.sel-foot::before{display:none}.px-cards{grid-template-columns:1fr}.px{min-height:0;padding:16px}#select h1{font-size:30px}.sel-foot{padding-top:16px}.hpick{justify-self:stretch}.hpick button{padding:.75em .3em;font-size:15px}.hpick button[aria-pressed=true]::before{background:var(--sun)}.hero .bio{margin:4px 0 12px}
   #menu{justify-content:flex-end;padding-bottom:calc(36px + var(--safe-b))}#lang-bar{top:12px;right:12px}#logo .vg{display:none}#lesson{width:auto;right:60px;left:10px;top:10px;padding:14px}#lesson h2{font-size:24px}#lesson p{font-size:13.500px;line-height:1.3}
 }
 @media (max-aspect-ratio:6/5) and (min-width:701px){#menu{justify-content:flex-end;padding-bottom:calc(5vh + var(--safe-b))}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}.bn{animation:none}.bn>*{animation:none}}
+@media (max-height:560px) and (min-width:701px){.sel-foot{max-height:64vh;overflow:auto}.sel-foot::before{display:none}.hpick button{padding:.6em 1.1em;font-size:16px}}

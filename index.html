@@ -145,9 +145,11 @@ body:not(.in-game) #hud{visibility:hidden;transition:opacity .3s,visibility 0s .
 .paper .seg button[aria-pressed=true]{color:var(--ivory)}.paper .seg button[aria-pressed=true]::before{background:var(--ink)}
 .hpick{grid-column:1/-1;justify-self:start}
 .hpick.float{position:absolute;grid-column:auto;left:0;top:0;height:0;padding:0;z-index:1}
-.sel-foot:has(.float){padding-top:46px}
-.hpick.float button{position:absolute;top:0;transform:translate(-50%,-50%);white-space:nowrap;padding:.5em 1.1em;font-size:var(--t);font-weight:600}
-.hpick.float button::before{background:#232180}.hpick.float button:hover::before{background:var(--ultra)}.hpick.float button[aria-pressed=true]::before{background:var(--sun)}
+/* il nome sta ai piedi del suo Re, grande abbastanza da leggersi da lontano */
+.hpick.float button{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap;padding:.5em 1.15em;font-size:clamp(17px,.9vw + 8px,25px);font-weight:600;color:var(--ivory)}
+.hpick.float button::before{border-radius:14px;background:var(--ink);box-shadow:inset 0 0 0 2px var(--ivory)}
+.hpick.float button:hover{color:var(--ivory)}.hpick.float button:hover::before{background:var(--ultra)}
+.hpick.float button[aria-pressed=true]{color:var(--ink)}.hpick.float button[aria-pressed=true]::before{background:var(--sun);box-shadow:none}
 .opt{display:grid;gap:12px;align-content:start;container-type:inline-size}.opt fieldset{border:0;padding:0;min-width:0}.opt legend{padding:0 0 6px;font-weight:600;font-size:.94em}
 .opt p{font-size:.87em;color:var(--lilac);margin:6px 0 0 4px;min-height:1.4em}.opt .btn{margin-top:6px;padding:15px 24px;font-size:1.1em}
 @container (max-width:539px){.seg[data-g=f] button:first-child{flex-basis:100%}.opt .seg button{padding:.5em .4em}}
@@ -213,11 +215,12 @@ body.retro #floats{display:none}
   .plate{width:176px;min-height:0;padding:8px 10px 8px 46px}.plate::before,.plate .em{width:38px}.plate .em{font-size:22px;top:10px}.pips i{width:8px;height:8px;flex:none}.pips{margin:6px 0 3px;gap:2px}.took{font-size:12px;min-height:0}.plate h2{white-space:nowrap;font-size:14px}.plate h2 span{display:none}
   #plate-bot{bottom:calc(98px + var(--safe-b))}#hint{font-size:13px;max-width:94vw;margin-left:0}#dock{width:100%}#bar{width:calc(100% - 16px)}.slot,.slot.ult{width:auto;flex:1;height:58px}.slot .nm,.slot .ky,.slot .qk{display:none}.slot svg{font-size:24px}.slot .co{top:2px;right:2px;min-width:16px;height:16px;line-height:16px;font-size:11px}
   #hint{position:absolute;bottom:calc(100% + 100px)}#tools{width:168px;height:44px}#tools .first{margin-left:5px}#tools .first::before{left:-3px}#side{top:78px}#tools .opt-b{display:none}
-  .sel-foot{grid-template-columns:minmax(0,1fr);gap:14px;max-height:62vh;overflow:auto}.sel-foot::before{display:none}.px-cards{grid-template-columns:1fr}.px{min-height:0;padding:16px}#select h1{font-size:30px}.sel-foot{padding-top:16px}.hpick{justify-self:stretch}.hpick button{padding:.5em .3em;font-size:14px}.hero .bio{margin:4px 0 12px}
+  .sel-foot{grid-template-columns:minmax(0,1fr);gap:14px;max-height:62vh;overflow:auto}.sel-foot::before{display:none}.px-cards{grid-template-columns:1fr}.px{min-height:0;padding:16px}#select h1{font-size:30px}.sel-foot{padding-top:16px}.hpick{justify-self:stretch}.hpick button{padding:.75em .3em;font-size:15px}.hpick button[aria-pressed=true]::before{background:var(--sun)}.hero .bio{margin:4px 0 12px}
   #menu{justify-content:flex-end;padding-bottom:calc(36px + var(--safe-b))}#lang-bar{top:12px;right:12px}#logo .vg{display:none}#lesson{width:auto;right:60px;left:10px;top:10px;padding:14px}#lesson h2{font-size:24px}#lesson p{font-size:13.500px;line-height:1.3}
 }
 @media (max-aspect-ratio:6/5) and (min-width:701px){#menu{justify-content:flex-end;padding-bottom:calc(5vh + var(--safe-b))}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}.bn{animation:none}.bn>*{animation:none}}
+@media (max-height:560px) and (min-width:701px){.sel-foot{max-height:64vh;overflow:auto}.sel-foot::before{display:none}.hpick button{padding:.6em 1.1em;font-size:16px}}
 </style>
 </head>
 <body class="in-menu">
@@ -3179,7 +3182,7 @@ const createStage = (canvas, gfx, au, calm) => {
   function aim() { // inquadratura di riposo per la schermata corrente
     const a = aspect();
     if (shot === 'menu') return a < 1.2 ? { yaw: -.22 + sin(now * .06) * .12, pitch: .15, dist: a < .8 ? 23 : 25, x: 0, y: .9, z: 0, sx: 0, sy: a < .8 ? -.3 : -.36 } : { yaw: -.25 + sin(now * .06) * .13, pitch: .14, dist: 16.5, x: .6, y: 1.5, z: 0, sx: a < 1.5 ? -.62 : -.4, sy: .02 };
-    if (shot === 'select') return { yaw: sin(now * .25) * .05, pitch: .07, dist: a < 1 ? 5 / (TF * a) + 1 : max(10.5, 5.4 / (TF * a)), x: 0, y: .9, z: 0, sx: 0, sy: a < 1 ? -.42 : -.36 - max(0, min(.2, (st.panel - .36) * 1.3)) };
+    if (shot === 'select') return { yaw: sin(now * .25) * .05, pitch: .07, dist: a < 1 ? 5 / (TF * a) + 1 : max(10.5, 5.4 / (TF * a)) * (1 + max(0, st.panel - .4)), x: 0, y: .9, z: 0, sx: 0, sy: a < 1 ? -.42 : -.36 - max(0, min(.2, (st.panel - .36) * 1.3)) };
     const d = max(21, (a < .8 ? 5 : a < 1.1 ? 5.15 : 5.5) / (TF * a) + 3.2) * (st.top && a > 1.1 ? 1.1 : 1) * st.userZoom;
     return { yaw: st.flip + st.userYaw, pitch: max(.16, min(1.5, (st.top ? 1.42 : a < .8 ? 1.08 : .86) + st.userPitch)), dist: d, x: 0, y: 0, z: 0, sx: shot === 'lesson' && a >= 1.1 && a < 1.5 ? -.27 : 0, sy: shot === 'lesson' ? (a < .8 ? -.03 : a < 1.1 ? .1 : -.07) : a > .8 && a < 1.1 ? -.15 : -.085 };
   }
@@ -3454,7 +3457,7 @@ const createStage = (canvas, gfx, au, calm) => {
 
   const api = {
     st, play, build, sync, intro, remember, at, pos, tween, wait, ease, frame, draw, pick, focusOn, unfocus, kick, desync: 0, onEvent: () => {},
-    kingSpot(h) { const gap = min(2.3, 1.6 * max(1, aspect())); return [(h - 1.5) * gap, 0, .4 + st.podium[h].k * .9]; },
+    kingSpot(h, front) { const gap = min(2.3, 1.6 * max(1, aspect())); return [(h - 1.5) * gap, 0, .4 + st.podium[h].k * .9 + (front ? .6 * (1.12 + st.podium[h].k * .3) : 0)]; },
     show(s) { shot = s; cine = null; }, get shot() { return shot; }, get slow() { return slow; }, hurry(v) { hurry = v; },
     abort() { tweens.clear(); slow = 1; hurry = 1; freeze = 0; cine = null; st.nightGoal = 0; st.props = []; gfx.fx.clear(); },
     snapCam() { Object.assign(cam, aim()); }, cam,
@@ -3491,8 +3494,9 @@ const createStage = (canvas, gfx, au, calm) => {
   const run = d => d.type === 'think' ? E.think(d.S, d.opts) : E.choosePatch(d.S, d.pair, d.chooser, d.ms);
   function startWorker() {
     try {
-      const src = $('engine-src').textContent + `\nconst run=${run.toString().replace(/\bE\./g, 'Engine.')};onmessage=e=>postMessage({id:e.data.id,r:run(e.data)});`;
-      worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      const url = $('engine-src').dataset.url; // versione per il web: file separati, niente codice incorporato
+      const src = url ? '' : $('engine-src').textContent + `\nconst run=${run.toString().replace(/\bE\./g, 'Engine.')};onmessage=e=>postMessage({id:e.data.id,r:run(e.data)});`;
+      worker = new Worker(url || URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
       worker.onmessage = e => { const f = jobs.get(e.data.id); jobs.delete(e.data.id); if (f) f(e.data.r); };
       worker.onerror = e => { console.warn('worker non disponibile', e.message); worker = null; for (const [, f] of jobs) f(null); jobs.clear(); };
     } catch (e) { worker = null; }
@@ -3846,8 +3850,8 @@ const createStage = (canvas, gfx, au, calm) => {
   // sugli schermi larghi i nomi stanno ai piedi dei Re e li seguono
   function followKings() {
     if (stage.shot !== 'select' || $('select').hidden) return; const box = $('select').querySelector('.hpick'); if (!box) return;
-    const wide = innerWidth > 900 && innerWidth > innerHeight * 1.2 && !gfx.none; box.classList.toggle('float', wide); st.panel = box.parentNode.offsetHeight / innerHeight; // la scena si alza quando il pannello cresce
-    [...box.children].forEach((b, h) => { const p = wide && gfx.project(...stage.kingSpot(h)); b.style.left = p ? p[0].toFixed(1) + 'px' : ''; });
+    const wide = innerWidth > 700 && innerHeight > 560 && !gfx.none, foot = box.parentNode.getBoundingClientRect().top; box.classList.toggle('float', wide); st.panel = box.parentNode.offsetHeight / innerHeight; // la scena si alza quando il pannello cresce
+    [...box.children].forEach((b, h) => { const c = wide && gfx.project(...stage.kingSpot(h)), f = c && gfx.project(...stage.kingSpot(h, true)), p = f && [c[0], f[1]]; b.style.left = p ? p[0].toFixed(1) + 'px' : ''; b.style.top = p ? Math.min(p[1] + 10 - foot, -b.offsetHeight - 10).toFixed(1) + 'px' : ''; });
   }
   function select(mode) {
     closeAll(); drop(); body.className = 'in-select'; stage.show('select'); st.heroPick = save.hero; st.S = null; let who = 0; const heroes = [save.hero, mode === 'duo' ? (save.hero + 1) % 4 : pickS.foe];
