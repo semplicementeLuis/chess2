@@ -496,18 +496,18 @@
     if (!$('sheet').hidden) return 0;
     const idle = t - awake;
     if (stage.shot === 'menu' || stage.shot === 'select') return idle > 30000 ? 0 : stage.shot === 'select' && idle < 900 ? 60 : 30;
-    if (stage.moving || floats.length || idle < 600) return 60;
+    if (stage.moving || floats.length || idle < (ui.sel >= 0 ? 5000 : 1500)) return 60;
     return idle > 10000 && (live() || !$('modal').hidden || X && X.mode === 'lesson') ? 0 : 30;
   }
   function tick(raw) { stage.frame(raw); if (!(body.classList.contains('retro') && !body.classList.contains('cine')) || stage.st.flash > .1) stage.draw(); stepFloats(raw); followKings(); }
   function loop(t) {
     requestAnimationFrame(loop); const fps = rate(t), off = !fps; if (off !== nap) { nap = off; body.classList.toggle('nap', off); }
     if (off) { n = slowT = 0; return; } if (t - last < 1000 / fps - 4) return;
-    const gap = (t - last) / 1000, raw = Math.min(.05, gap || .016); last = t;
-    if (gap < .25) { n++; slowT += gap * fps; } if (n >= 60) { if (slowT / n > 1.6 && gfx.scale > .55) gfx.setScale(gfx.scale * .82); n = slowT = 0; } // schermi lenti: meno pixel, stessa fluidità
+    const gap = (t - last) / 1000, raw = gap > .25 ? .016 : Math.min(.05, gap || .016); last = t; // al risveglio si riparte senza salti
+    if (gap < .25) { n++; slowT += gap * fps; } if (n >= 60 && !stage.moving) { if (slowT / n > 1.6 && gfx.scale > .55) gfx.setScale(gfx.scale * .82); n = slowT = 0; } // schermi lenti: meno pixel, stessa fluidità
     tick(raw);
   }
   $('logo').innerHTML = `<b>CHESS</b>${two('#E63A20')}<span class="vg">The<br>Video<br>game</span>`;
-  applyLang(); tools(); menu(); stage.snapCam(); requestAnimationFrame(loop);
+  applyLang(); tools(); menu(); stage.snapCam(); gfx.fx.warm(); requestAnimationFrame(loop);
   window.chess2 = { get X() { return X; }, E, stage, gfx, ui, click, ability, commit, startMatch, select, lesson, menu, tick, retro, save, setLang };
 })();

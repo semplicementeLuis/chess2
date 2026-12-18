@@ -223,7 +223,7 @@ const createGfx = (canvas) => {
   let RT = null, W = 0, Hh = 0, scale = 1;
   function free(o) { if (!o) return; gl.deleteTexture(o.t); gl.deleteFramebuffer(o.f); if (o.d) gl.deleteRenderbuffer(o.d); }
   function resize() {
-    const dpr = min(window.devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(5e6 / (canvas.clientWidth * canvas.clientHeight || 1)))) * scale, // sui 4K e 5K bastano 5 milioni di pixel
+    const dpr = min(window.devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(3.7e6 / (canvas.clientWidth * canvas.clientHeight || 1)))) * scale, // sui 4K e 5K bastano 3,7 milioni di pixel, così restano margini quando volano i pezzi
       w = max(2, Math.round(canvas.clientWidth * dpr)), h = max(2, Math.round(canvas.clientHeight * dpr));
     if (w === W && h === Hh && RT) return;
     W = w; Hh = h; canvas.width = w; canvas.height = h;
@@ -273,6 +273,10 @@ const createGfx = (canvas) => {
     trail(x, y, z, col, size = .1) { sprite({ x, y, z, vx: 0, vy: .1, vz: 0, s: size, g: -.1, c: col.map(q => q * 2.5), a: 1, add: 1, l: .32, dr: 0, gr: 0 }); },
     confetti(n = 160) { const p = [COL.gold, COL.red, COL.ivory, COL.light, COL.sky]; for (let i = 0; i < n && debris.length < DMAX; i++) debris.push({ x: R(-5, 5), y: R(5, 9), z: R(-5, 4), vx: R(-1, 1), vy: R(-1, 1), vz: R(-1, 1), q: nrm([R(-1, 1), R(-1, 1), R(-1, 1), R(-1, 1)]), w: [R(-7, 7), R(-7, 7), R(-7, 7)], s: R(.05, .1), c: p[i % 5], e: .25, l: R(3, 5.5), slow: 1 }); },
     wave(x, z, p = 1) { waves.push({ x, z, p, t: 0 }); if (waves.length > 8) waves.shift(); },
+    warm() { // disegna subito qualche particella sotto il pavimento: la scheda grafica si prepara prima della prima cattura
+      debris.push({ x: 0, y: -3, z: 0, vx: 0, vy: 0, vz: 0, q: [0, 0, 0, 1], w: [0, 0, 0], s: .001, c: COL.gold, e: 0, l: .2 });
+      for (const add of [0, 1]) sprite({ x: 0, y: -3, z: 0, vx: 0, vy: 0, vz: 0, s: .001, g: 0, c: COL.gold, a: 1, add, l: .2, dr: 0, gr: 0 });
+    },
     clear() { debris.length = sprites.length = waves.length = 0; },
   };
   function sprite(p) { if (sprites.length < SMAX) { p.l0 = p.l; sprites.push(p); } }

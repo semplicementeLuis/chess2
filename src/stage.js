@@ -9,7 +9,7 @@ const createStage = (canvas, gfx, au, calm) => {
   // ---------- tempo ----------
   const ease = { lin: k => k, io: k => k * k * (3 - 2 * k), in: k => k * k, in3: k => k * k * k, out: k => 1 - (1 - k) * (1 - k), out3: k => 1 - Math.pow(1 - k, 3), back: k => 1 + 2.7 * Math.pow(k - 1, 3) + 1.7 * Math.pow(k - 1, 2), spring: k => 1 - Math.exp(-6 * k) * cos(13 * k) };
   const tweens = new Set();
-  let now = 0, slow = 1, hurry = 1, freeze = 0;
+  let now = 0, slow = 1, hurry = 1;
   /* le promesse dei tween annullati non si risolvono mai: la regia di una partita abbandonata si ferma lì */
   const tween = (dur, fn, ez = ease.io, raw = false) => new Promise(res => tweens.add({ t: 0, dur: max(.001, dur), fn, ez, res, raw }));
   const wait = (d, raw) => tween(d, () => {}, ease.lin, raw);
@@ -106,7 +106,7 @@ const createStage = (canvas, gfx, au, calm) => {
     const big = e.type === E.Q || e.type === E.R, dx = from ? e.x - from.x : 0, dz = from ? e.z - from.z : 0, l = hypot(dx, dz) || 1;
     gfx.fx.shatter(e.x, e.y, e.z, Meshes.HEIGHT[MESH[e.type]], tint(e.side), power * (big ? 1.15 : .9), e.type === E.P ? 34 : big ? 74 : 52, [dx / l, dz / l]);
     gfx.fx.sparks(e.x, .5, e.z, gfx.COL.gold, big ? 34 : 16, 3.6);
-    gfx.fx.wave(e.x, e.z, big ? 1.25 : .75); kick(big ? .5 : .26); if (!calm) freeze = max(freeze, big ? .09 : .05);
+    gfx.fx.wave(e.x, e.z, big ? 1.25 : .75); kick(big ? .5 : .26);
     au.play('hit', big);
   }
   function crumble(sq, quiet) {
@@ -280,8 +280,7 @@ const createStage = (canvas, gfx, au, calm) => {
   }
   let dtLast = 0;
   function frame(raw) {
-    const still = freeze > 0; if (still) freeze -= raw;
-    const dt = still ? raw * .04 : raw * slow * hurry; dtLast = dt; now += raw;
+    const dt = raw * slow * hurry; dtLast = dt; now += raw;
     stepTweens(dt, raw); gfx.update(dt); stepCamera(raw);
     st.night += (st.nightGoal - st.night) * min(1, raw * 5); st.pulse[3] *= Math.exp(-raw * 2.2); st.flash *= Math.exp(-raw * 3.2); st.ab *= Math.exp(-raw * 5); st.shake *= Math.exp(-raw * 6);
     st.cyl += ((st.S && st.S[E.PATCH] & E.PX.CYLINDER && shot !== 'select' ? 1 : 0) - st.cyl) * min(1, raw * 3);
@@ -309,9 +308,9 @@ const createStage = (canvas, gfx, au, calm) => {
   const api = {
     st, play, build, sync, intro, remember, at, pos, tween, wait, ease, frame, draw, pick, focusOn, unfocus, kick, desync: 0, onEvent: () => {},
     kingSpot(h, front) { const gap = min(2.3, 1.6 * max(1, aspect())); return [(h - 1.5) * gap, 0, .4 + st.podium[h].k * .9 + (front ? .6 * (1.12 + st.podium[h].k * .3) : 0)]; },
-    turnTo(yaw) { if (st.flip === yaw) return false; st.flip = yaw; spin = 0; return true; }, get moving() { return tweens.size > 0 || !!cine || spin !== null || freeze > 0 || st.flash > .02 || st.shake > .02 || gfx.busy; }, get turning() { return spin !== null; }, // gira la scacchiera verso chi muove
+    turnTo(yaw) { if (st.flip === yaw) return false; st.flip = yaw; spin = 0; return true; }, get moving() { return tweens.size > 0 || !!cine || spin !== null || st.flash > .02 || st.shake > .02 || gfx.busy; }, get turning() { return spin !== null; }, // gira la scacchiera verso chi muove
     show(s) { shot = s; cine = null; spin = null; }, get shot() { return shot; }, get slow() { return slow; }, hurry(v) { hurry = v; },
-    abort() { tweens.clear(); slow = 1; hurry = 1; freeze = 0; cine = null; st.nightGoal = 0; st.props = []; gfx.fx.clear(); },
+    abort() { tweens.clear(); slow = 1; hurry = 1; cine = null; st.nightGoal = 0; st.props = []; gfx.fx.clear(); },
     snapCam() { Object.assign(cam, aim()); }, cam,
   };
   return api;
