@@ -33,12 +33,23 @@ const createGfx = (canvas) => {
   // ---------- shader ----------
   const H = '#version 300 es\nprecision highp float;precision highp int;precision highp sampler2DShadow;\n';
   const LIGHT = nrm([-.48, .92, .42]);
+  /* Alcuni WebKit (il simulatore iOS, per esempio) rispondono sempre «in ombra» al confronto di profondità fatto dalla scheda grafica:
+     la scena diventa grigia e senza ombre. Si prova all'avvio con due valori noti; se sbaglia, il confronto lo fa lo shader. */
+  const cmpOk = (() => {
+    const t = gl.createTexture(), f = gl.createFramebuffer(), px = new Uint8Array(4); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, 4, 4, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+    const p = program(H + 'void main(){ gl_Position=vec4(vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.-1.,0.,1.); }', H + 'uniform sampler2DShadow uT; out vec4 o; void main(){ o=vec4(texture(uT,vec3(.5))); }');
+    const read = d => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.clearDepth(d); gl.clear(gl.DEPTH_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, 1, 1); gl.useProgram(p.p); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return px[0] > 127; };
+    const ok = read(1) && !read(.25); gl.clearDepth(1); gl.deleteTexture(t); gl.deleteFramebuffer(f); gl.deleteProgram(p.p); return ok;
+  })();
   const COMMON = `
-  uniform vec3 uEye; uniform float uTime; uniform vec3 uSky, uDeep; uniform highp sampler2DShadow uSh; uniform mat4 uLVP; uniform float uNight; uniform vec4 uPulse; // xyz posizione, w intensità
+  uniform vec3 uEye; uniform float uTime; uniform vec3 uSky, uDeep; uniform highp ${cmpOk ? 'sampler2DShadow' : 'sampler2D'} uSh; uniform mat4 uLVP; uniform float uNight; uniform vec4 uPulse; // xyz posizione, w intensità
   const vec3 L=vec3(${LIGHT.map(v => v.toFixed(5))});
   float shadow(vec3 p,vec3 n){ vec4 q=uLVP*vec4(p+n*.035,1.); vec3 c=q.xyz*.5+.5; if(c.x<0.||c.y<0.||c.x>1.||c.y>1.) return 1.;
-    float s=0.; float t=1./2048.; c.z-=.0007;
-    for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++) s+=texture(uSh,vec3(c.xy+vec2(i,j)*t*1.35,c.z)); return s/9.; }
+    float s=0.; c.z-=.0007;
+    ${cmpOk ? 'float t=1./2048.; for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++) s+=texture(uSh,vec3(c.xy+vec2(i,j)*t*1.35,c.z)); return s/9.;'
+    : 'vec2 g=c.xy*2048.-.5, b=floor(g), f=g-b; for(int i=-1;i<=2;i++)for(int j=-1;j<=2;j++){ vec2 w=vec2(i<0?1.-f.x:i>1?f.x:1.,j<0?1.-f.y:j>1?f.y:1.); s+=step(c.z,texelFetch(uSh,ivec2(b)+ivec2(i,j),0).r)*w.x*w.y; } return s/9.;'} }
   vec3 env(vec3 d){ float t=clamp(d.y*.5+.5,0.,1.); vec3 c=mix(uDeep*1.4,uSky*.8+.06,smoothstep(.25,.95,t));
     c+=vec3(3.2,2.9,2.5)*smoothstep(.80,.87,dot(d,normalize(vec3(-.5,.78,.38))));
     c+=vec3(1.1,1.0,1.5)*smoothstep(.12,.06,abs(d.y-.42))*smoothstep(.45,.7,d.x);
@@ -113,20 +124,22 @@ const createGfx = (canvas) => {
     c+=em+vec3(5.,1.3,.15)*J.w*top*(.25+.35*sin(t*9.+P.x*5.+P.z*7.)*.5);
     o=vec4(c,1.); }`;
 
-  const FS_FRAME = H + COMMON + `in vec3 P,Nn,Lp; flat in float Mt; out vec4 o; uniform vec3 uCol; uniform sampler2D uLab,uAO; uniform float uCyl;
+  const FS_FRAME = H + COMMON + `in vec3 P,Nn,Lp; flat in float Mt; out vec4 o; uniform vec3 uCol; uniform sampler2D uLab,uAO; uniform float uCyl,uSide;
   void main(){ vec3 N=normalize(Nn),V=normalize(uEye-P); vec3 b=uCol; float r=.35,f=.05; if(Mt>.5&&Nn.y<.6){ b=vec3(1.,.53,.06); r=.28; f=.45; }
-    float top=smoothstep(.7,.99,N.y); float a=texture(uLab,P.xz/10.+.5).a*top*step(Mt,.5); b=mix(b,vec3(.42,.45,.85),a); if(Mt<.5){ r=.8; f=.02; }
+    float top=smoothstep(.7,.99,N.y); float a=texture(uLab,P.xz/10.+.5).a*top*step(Mt,.5)*(P.z>4.||P.x<-4.?uSide:1.-uSide); // si leggono solo le coordinate dalla parte di chi guarda
+    b=mix(b,vec3(.42,.45,.85),a); if(Mt<.5){ r=.8; f=.02; }
     vec3 c=shade(b,N,V,P,r,f,shadow(P,N),1.); float e=abs(P.x); c+=vec3(.2,1.5,2.2)*uCyl*smoothstep(4.12,4.02,e)*smoothstep(3.96,4.,e)*step(abs(P.z),4.)*(.7+.3*sin(uTime*3.+P.z*2.)); o=vec4(c,1.); }`;
 
   const VS_FULL = H + `out vec2 u; void main(){ u=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(u*2.-1.,.9999,1.); }`;
   /* sfondo: cielo pieno con un grande sole piatto, e sotto una scacchiera senza fine */
-  const FS_SKY = H + `in vec2 u; out vec4 o; uniform vec3 uEye,uX,uY,uZ,uSky,uDeep,uGold; uniform vec2 uTan,uShift; uniform float uTime,uNight;
+  const FS_SKY = H + `in vec2 u; out vec4 o; uniform vec3 uEye,uX,uY,uZ,uSky,uDeep,uGold; uniform vec2 uTan,uShift; uniform float uTime,uNight,uLow,uFlat; uniform vec4 uSun;
   vec3 hz(){ return uSky*.40+uDeep; } vec3 sky(vec3 d){ return mix(hz(),uSky*.11+uDeep*.9,smoothstep(.0,.62,d.y)); }
   void main(){ vec2 p=(u*2.-1.+uShift)*uTan; vec3 d=normalize(uX*p.x+uY*p.y-uZ); vec3 c=sky(d);
-    vec3 sd=normalize(vec3(.27,.155,-1.)); float s=acos(clamp(dot(d,sd),-1.,1.)); float w=fwidth(s)+.0005; if(d.z<0.) c=mix(c,uGold*1.15,smoothstep(.235+w,.235-w,s)*smoothstep(-.005,.0,d.y));
-    if(d.y<-.001){ float t=(uEye.y+3.2)/-d.y; vec2 q=(uEye+d*t).xz; vec2 g=q/7.+.5; vec2 fw=fwidth(g); vec2 k=abs(fract(g*.5)-.5)*2.; vec2 m=smoothstep(.5-fw,.5+fw,k); float ck=abs(m.x-m.y);
+    vec3 sd=normalize(uSun.xyz); float s=acos(clamp(dot(d,sd),-1.,1.)); float w=fwidth(s)+.0005;
+    if(d.y<-.001){ float t=(uEye.y+3.2)/-d.y; vec2 q=(uEye+d*t).xz; vec2 g=q/7.+.5; vec2 fw=fwidth(g); vec2 k=abs(fract(g*.5)-.5)*2.; vec2 m=smoothstep(.5-fw,.5+fw,k); float ck=mix(abs(m.x-m.y),.5,uFlat*smoothstep(.5,.72,-d.y)); // visti dall'alto e da vicino, pochi riquadri enormi sembrano un difetto
       float fog=exp(-t*.016); float l=length(q); float bs=1.-.55*smoothstep(9.,2.5,max(abs(q.x-1.6),abs(q.y+1.2)));
       vec3 fl=mix(uSky*.13+uDeep*.8,uSky*.30+uDeep*.6,ck)*bs; c=mix(hz(),fl,fog*smoothstep(0.,.06,-d.y)); }
+    if(d.z<0.) c=mix(c,uGold*1.15,smoothstep(uSun.w+w,uSun.w-w,s)*smoothstep(uLow-.0035,uLow,d.y));
     o=vec4(c*(1.-uNight*.55),0.); }`;
 
   const VS_PART = H + `layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=3) in vec4 ip; layout(location=4) in vec4 iq; layout(location=5) in vec4 ic;
@@ -147,7 +160,7 @@ const createGfx = (canvas) => {
     c.r=texture(uT,u-k*ab*.12).r; c.g=texture(uT,u).g; c.b=texture(uT,u+k*ab*.12).b;
     float bl=smoothstep(.20,.62,abs(u.y-uFocus))*uDof; c=mix(c,texture(uD,u).rgb,bl);
     c+=texture(uB,u).rgb*.22; c*=uExp*(1.-uVig*smoothstep(.12,.75,dot(k,k)*1.7));
-    float l=dot(c,vec3(.21,.72,.07)); c=mix(vec3(l),c,uSat); c=mix(c,uFlashC,uFlash);
+    float l=dot(c,vec3(.21,.72,.07)); c=mix(vec3(l),c,uSat); c=c*(1.+uFlash*1.4)+uFlashC*uFlash*uFlash*2.4;
     c=neutral(c); c=pow(max(c,0.),vec3(1./2.2)); c+=(fract(sin(dot(gl_FragCoord.xy+uTime,vec2(12.9898,78.233)))*43758.5453)-.5)/160.; o=vec4(c,1.); }`;
 
   function program(vs, fs) {
@@ -217,7 +230,8 @@ const createGfx = (canvas) => {
     return { f, t, d, w, h };
   }
   const SHN = 2048, shTex = tex(SHN, SHN, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+  if (cmpOk) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL); }
+  else for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
   const shF = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, shF); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shTex, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
   const aoT = target(256, 256);
   let RT = null, W = 0, Hh = 0, scale = 1;
@@ -361,9 +375,9 @@ const createGfx = (canvas) => {
     bindT(1, RT.refl.t); bindT(2, aoT.t); bindT(3, labTex);
     gl.useProgram(PR.tile.p); set(PR.tile, { ...G, uVP: vp, uRefl: 1, uAO: 2, uRes: [W, Hh], uLight: COL.light, uDark: COL.dark, uGold: COL.gold, uIv: COL.ivory, uRd: COL.red });
     gl.bindVertexArray(tileVao); gl.drawElementsInstanced(gl.TRIANGLES, mesh.tile.n, gl.UNSIGNED_INT, 0, 64);
-    gl.useProgram(PR.frame.p); set(PR.frame, { ...G, uVP: vp, uM: model({}), uCol: COL.frame, uLab: 3, uAO: 2, uCyl: sc.cyl || 0 }); drawM(mesh.frame);
+    gl.useProgram(PR.frame.p); set(PR.frame, { ...G, uVP: vp, uM: model({}), uCol: COL.frame, uLab: 3, uAO: 2, uCyl: sc.cyl || 0, uSide: sc.side ?? 1 }); drawM(mesh.frame);
     if (debris.length) { gl.useProgram(PR.part.p); set(PR.part, { ...G, uVP: vp }); gl.bindVertexArray(dVao); gl.drawElementsInstanced(gl.TRIANGLES, mesh.cube.n, gl.UNSIGNED_INT, 0, debris.length); }
-    gl.depthFunc(gl.LEQUAL); gl.useProgram(PR.sky.p); set(PR.sky, { uEye: cam.eye, uX: cam.x, uY: cam.y, uZ: cam.z, uTan: tan, uShift: cam.shift, uTime: G.uTime, uSky: COL.sky, uDeep: COL.deep, uGold: COL.gold, uNight: night }); gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthFunc(gl.LEQUAL); gl.useProgram(PR.sky.p); set(PR.sky, { uEye: cam.eye, uX: cam.x, uY: cam.y, uZ: cam.z, uTan: tan, uShift: cam.shift, uTime: G.uTime, uSky: COL.sky, uDeep: COL.deep, uGold: COL.gold, uNight: night, uSun: sc.sun || [.27, .155, -1, .235], uLow: sc.low || 0, uFlat: sc.flat || 0 }); gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (sprites.length) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.useProgram(PR.spr.p); set(PR.spr, { uVP: vp, uX: cam.x, uY: cam.y }); gl.bindVertexArray(sVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sprites.length); gl.disable(gl.BLEND); gl.depthMask(true); }
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, RT.ms.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, RT.scene.f); gl.blitFramebuffer(0, 0, W, Hh, 0, 0, W, Hh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
 
@@ -399,5 +413,5 @@ const createGfx = (canvas) => {
     for (const t of [(-b - Math.sqrt(D)) / a, (-b + Math.sqrt(D)) / a]) { const y = r.o[1] + r.d[1] * t; if (t > 0 && y >= 0 && y <= h) return t; }
     return Infinity;
   }
-  return { render, update, fx, tileData, TS, COL, ARMY, project, ray, groundHit, cylinderHit, heightAt, get busy() { return debris.length + sprites.length > 0; }, get scale() { return scale; }, setScale(s) { scale = s; }, gl };
+  return { render, update, fx, tileData, TS, COL, ARMY, project, ray, groundHit, cylinderHit, heightAt, get busy() { return debris.length + sprites.length > 0; }, cmpOk, get scale() { return scale; }, setScale(s) { scale = s; }, gl };
 };

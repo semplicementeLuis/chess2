@@ -25,15 +25,30 @@ const createStage = (canvas, gfx, au, calm) => {
 
   const aspect = () => canvas.clientWidth / max(1, canvas.clientHeight);
   const FOV = .5, TF = Math.tan(FOV / 2);
+  /* sul telefono la scena sta nello spazio che l'interfaccia lascia libero: st.room sono i margini occupati, in pixel */
+  const roomAt = () => { const r = st.room, w = canvas.clientWidth, h = canvas.clientHeight; return { x: (r.l + w - r.r) / w - 1, y: 1 - (r.t + h - r.b) / h, w: max(.2, (w - r.l - r.r) / w), h: max(.2, (h - r.t - r.b) / h) }; };
+  function fit(yaw, pitch, y, [X, Y0, Y1, Z0, Z1]) { // distanza e spostamento che fanno entrare una scatola (±X, Y0…Y1, Z0…Z1) nello spazio libero
+    const a = aspect(), q = roomAt(), sy = sin(yaw), cy = cos(yaw), sp = sin(pitch), cp = cos(pitch); let lo = 4, hi = 160, b;
+    const box = d => { let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const x of [-X, X]) for (const h of [Y0 - y, Y1 - y]) for (const z of [Z0, Z1]) { const w = max(.1, d - (x * sy * cp + h * sp + z * cy * cp)) * TF, u = (x * cy - z * sy) / (w * a), v = (h * cp - x * sy * sp - z * cy * sp) / w; x0 = min(x0, u); x1 = max(x1, u); y0 = min(y0, v); y1 = max(y1, v); } return [x0, x1, y0, y1]; };
+    for (let i = 0; i < 22; i++) { const d = (lo + hi) / 2; b = box(d); if (b[1] - b[0] > q.w * 2 || b[3] - b[2] > q.h * 2) lo = d; else hi = d; }
+    b = box(hi); return { yaw, pitch, dist: hi, x: 0, y, z: 0, sx: (b[0] + b[1]) / 2 - q.x, sy: (b[2] + b[3]) / 2 - q.y };
+  }
+  const kingGap = () => min(2.3, 1.6 * max(1, aspect()));
   function aim() { // inquadratura di riposo per la schermata corrente
     const a = aspect();
+    if (st.room) {
+      if (shot === 'menu') return { ...fit(-.22, a < 1 ? .13 : .16, .9, a < 1 ? [3.5, 0, 1.5, -4, 4.6] : [4.6, -.3, 1.3, -4.6, 4.6]), yaw: -.22 + sin(now * .06) * .1 };
+      if (shot === 'select') return { ...fit(0, .035, .9, [1.5 * kingGap() + .75, 0, 2.75, 0, 1.4]), yaw: sin(now * .25) * .025 };
+      const q = roomAt(), f = fit(0, st.top ? 1.42 : max(.62, min(1.08, q.h / (q.w * a) * 1.25)), 0, [4.62, 0, .5, -4.75, 4.75]);
+      /* più lo spazio è basso, più la scacchiera si stende */ return { ...f, yaw: st.flip + st.userYaw, pitch: max(.16, min(1.5, f.pitch + st.userPitch)), dist: f.dist * st.userZoom * (abs(cos(st.userYaw)) + abs(sin(st.userYaw))) /* di sbieco la scacchiera è più larga: la camera arretra quanto basta */ };
+    }
     if (shot === 'menu') return a < 1.2 ? { yaw: -.22 + sin(now * .06) * .12, pitch: .15, dist: a < .8 ? 23 : 25, x: 0, y: .9, z: 0, sx: 0, sy: a < .8 ? -.3 : -.36 } : { yaw: -.25 + sin(now * .06) * .13, pitch: .14, dist: 16.5, x: .6, y: 1.5, z: 0, sx: a < 1.5 ? -.62 : -.4, sy: .02 };
     if (shot === 'select') return { yaw: sin(now * .25) * .05, pitch: .07, dist: a < 1 ? 5 / (TF * a) + 1 : max(10.5, 5.4 / (TF * a)) * (1 + max(0, st.panel - .4)), x: 0, y: .9, z: 0, sx: 0, sy: a < 1 ? -.42 : -.36 - max(0, min(.2, (st.panel - .36) * 1.3)) };
     const d = max(21, (a < .8 ? 5 : a < 1.1 ? 5.15 : 5.5) / (TF * a) + 3.2) * (st.top && a > 1.1 ? 1.1 : 1) * st.userZoom;
-    return { yaw: st.flip + st.userYaw, pitch: max(.16, min(1.5, (st.top ? 1.42 : a < .8 ? 1.08 : .86) + st.userPitch)), dist: d, x: 0, y: 0, z: 0, sx: shot === 'lesson' && a >= 1.1 && a < 1.5 ? -.27 : 0, sy: shot === 'lesson' ? (a < .8 ? -.03 : a < 1.1 ? .1 : -.07) : a > .8 && a < 1.1 ? -.15 : -.085 };
+    return { yaw: st.flip + st.userYaw, pitch: max(.16, min(1.5, (st.top ? 1.42 : a < .8 ? 1.08 : .86) + st.userPitch)), dist: d, x: 0, y: 0, z: 0, sx: shot === 'lesson' && a >= 1.1 && a < 1.5 ? -.27 : 0, sy: shot === 'lesson' ? (a < .8 ? -.03 : a < 1.1 ? .1 : -.07) : a > .8 && a < 1.1 ? -.15 : -.12 };
   }
   function stepCamera(dt) {
-    goal = { ...aim(), ...(cine || {}) };
+    goal = { ...aim(), ...(cine || {}) }; if (cine && st.room) { const q = roomAt(); goal.sx = -q.x; goal.sy = -q.y; }
     const k = 1 - Math.exp(-dt * (cine ? cine.speed || 5 : shot === 'board' ? 4.2 : 2.6));
     let dy = goal.yaw - cam.yaw; if (shot !== 'menu' && !cine) { dy = ((dy + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI; cam.yaw = goal.yaw - dy; }
     let turn = dy * k;
@@ -44,7 +59,10 @@ const createStage = (canvas, gfx, au, calm) => {
     cam.yaw += turn;
     for (const q of ['pitch', 'dist', 'x', 'y', 'z', 'sx', 'sy']) cam[q] += (goal[q] - cam[q]) * k;
   }
-  const focusOn = (sq, o = {}) => { if (calm) return; const [x, z] = pos(sq); cine = { x: x * .75, y: .3, z: z * .75, dist: (o.dist || 13.5) * max(1, 1.1 / aspect()), pitch: o.pitch ?? .62, yaw: st.flip + st.userYaw + (o.yaw ?? (x > 0 ? .22 : -.22)), sx: 0, sy: 0, speed: o.speed || 5 }; };
+  const focusOn = (sq, o = {}) => { // una casella, o più caselle che devono stare tutte nell'inquadratura
+    if (calm) return; const l = [].concat(sq).map(pos), xs = l.map(p => p[0]), zs = l.map(p => p[1]), k = l.length > 1 ? .9 : .75, x = (min(...xs) + max(...xs)) / 2, z = (min(...zs) + max(...zs)) / 2;
+    cine = { x: x * k, y: .3, z: z * k, dist: max((o.dist || 13.5) * max(1, 1.1 / aspect()), l.length > 1 ? (max(...xs) - min(...xs) + 2.6) / (2 * TF * aspect()) : 0), pitch: o.pitch ?? .62, yaw: st.flip + st.userYaw + (o.yaw ?? (x > 0 ? .22 : -.22)), sx: 0, sy: 0, speed: o.speed || 5 };
+  };
   const unfocus = () => { cine = null; };
   const kick = (p) => { if (!calm) { st.shake = max(st.shake, p); st.ab = max(st.ab, p * 1.6); } };
 
@@ -88,8 +106,9 @@ const createStage = (canvas, gfx, au, calm) => {
     tween(.42, k => { const q = (1 - k) * .24 * heavy; e.sy = 1 - q * cos(k * 11); e.sx = 1 + q * .6 * cos(k * 11); }, ease.lin).then(() => { e.sx = e.sy = 1; });
   }
   async function hop(e, sq, { dur, h, onHit, quiet } = {}) {
-    const [x1, z1] = pos(sq), x0 = e.x, z0 = e.z, y0 = e.y, d = hypot(x1 - x0, z1 - z0), T = dur || .2 + min(.3, d * .052);
+    const [x1, z1] = pos(sq), x0 = e.x, z0 = e.z, y0 = e.y, d = hypot(x1 - x0, z1 - z0); let T = dur || .2 + min(.3, d * .052);
     h = h ?? (e.type === E.N ? .95 : .26 + d * .05);
+    if (e.held) { e.held = false; T = .13; h = 0; } // arriva dalla mano: resta solo da posarlo
     let hit = !onHit; const ax = (z1 - z0) / (d || 1), az = -(x1 - x0) / (d || 1);
     e.sq = sq;
     await tween(T, k => {
@@ -124,13 +143,24 @@ const createStage = (canvas, gfx, au, calm) => {
     return !flat;
   }
   async function travel(S, e, b, opt = {}) {
-    if (!wraps(S, e.sq, b)) return hop(e, b, opt);
+    if (e.held || !wraps(S, e.sq, b)) return hop(e, b, opt);
     const dir = (b & 7) < (e.sq & 7) ? 1 : -1, x0 = e.x, [x1, z1] = pos(b), z0 = e.z;
     au.play('warp'); await tween(.24, k => { e.x = lerp(x0, dir * 4.6, k); e.z = lerp(z0, (z0 + z1) / 2, k); e.y = .3 * k; e.s = 1 - k * .9; }, ease.in);
     gfx.fx.sparks(e.x, .5, e.z, [.1, .8, 1], 16, 2); e.x = -dir * 4.6; gfx.fx.sparks(e.x, .5, e.z, [.1, .8, 1], 16, 2);
     const z2 = e.z; let hit = false; e.sq = b;
     await tween(.28, k => { e.x = lerp(-dir * 4.6, x1, k); e.z = lerp(z2, z1, k); e.y = .3 * (1 - k); e.s = .1 + .9 * k; if (!hit && k > .7 && opt.onHit) { hit = true; opt.onHit(); } }, ease.out);
     e.s = 1; e.y = 0; land(e);
+  }
+  /* trascinare: il pezzo segue il dito sollevato dalla scacchiera, oscilla un poco e torna a casa se la mossa non vale */
+  function carry(sq, x, z) { const e = at(sq); if (!e) return; if (!st.drag) st.drag = { e, x, z }; st.drag.x = max(-4.6, min(4.6, x)); st.drag.z = max(-4.8, min(4.8, z)); }
+  function release() { if (st.drag) { st.drag.e.held = true; st.drag = null; } }
+  function putBack() {
+    if (!st.drag) return; const e = st.drag.e, [x1, z1] = pos(e.sq), x0 = e.x, z0 = e.z, y0 = e.y, a = e.rx, b = e.rz; st.drag = null; if (!st.ents.includes(e)) return;
+    tween(.2, k => { e.x = lerp(x0, x1, k); e.z = lerp(z0, z1, k); e.y = lerp(y0, 0, k * k); e.rx = a * (1 - k); e.rz = b * (1 - k); }, ease.out);
+  }
+  function stepDrag(dt) {
+    if (!st.drag) return; const { e, x, z } = st.drag, k = 1 - Math.exp(-dt * 24), vx = (x - e.x) * k, vz = (z - e.z) * k;
+    e.x += vx; e.z += vz; e.y += (.5 - e.y) * (1 - Math.exp(-dt * 14)); const q = 1 - Math.exp(-dt * 10); e.rz += (max(-.35, min(.35, -vx * 1.6)) - e.rz) * q; e.rx += (max(-.35, min(.35, vz * 1.6)) - e.rx) * q;
   }
   async function promote(e, type) {
     au.play('promo'); api.onEvent('promote', { e, type });
@@ -177,7 +207,7 @@ const createStage = (canvas, gfx, au, calm) => {
         await tween(.1, k => { n.y = lerp(H - .1, H - .74, k); }); unprop(n); v.nail = 1; await wait(.25); break;
       }
       case M.SKEWER: {
-        focusOn(c, { dist: 14 });
+        focusOn([a, c, b], { dist: 14 });
         if ((c - a) * (b - a) < 0 || abs(c - a) > abs(b - a)) { // passa dal bordo del Mondo rotondo
           await wait(.4); await travel(S, e, c, { onHit: () => clearSquare(c, e, 1.2) }); au.play('slash'); const T = S.slice(); T[c] = S[a]; T[a] = 0; await travel(T, e, b, { onHit: () => clearSquare(b, e, 1.2) }); await wait(.2); break;
         }
@@ -188,13 +218,13 @@ const createStage = (canvas, gfx, au, calm) => {
         e.rx = e.rz = 0; land(e, 1.5); await wait(.25); break;
       }
       case M.GAMBIT: {
-        const p = at(b); focusOn(b); await wait(.35); au.play('warp');
+        const p = at(b); focusOn([a, b]); await wait(.35); au.play('warp');
         tween(.45, k => { e.diss = k; e.y = k * .6; }, ease.in); await tween(.45, k => { p.diss = k; p.y = k * .8; p.ry += .2; }, ease.in);
         st.ents.splice(st.ents.indexOf(p), 1); gfx.fx.glitter(p.x, .3, p.z, gfx.COL.gold, 46, 2); gfx.fx.sparks(e.x, .5, e.z, gfx.COL.gold, 24, 2.5);
         e.x = p.x; e.z = p.z; e.sq = b; await tween(.4, k => { e.diss = 1 - k; e.y = (1 - k) * 1.4; e.ry = (side ? PI : 0) + (1 - k) * 5; }, ease.out); e.diss = 0; e.ry = side ? PI : 0; land(e, 1.6); await wait(.15); break;
       }
       case M.CASTLE: {
-        const r = at(b); focusOn(b, { dist: 17 }); await wait(.3); au.play('swap'); const x0 = e.x, z0 = e.z, x1 = r.x, z1 = r.z, L = hypot(x1 - x0, z1 - z0) || 1, px = -(z1 - z0) / L, pz = (x1 - x0) / L, w = min(1.1, L * .3); e.sq = b; r.sq = a;
+        const r = at(b); focusOn([a, b], { dist: 15 }); await wait(.3); au.play('swap'); const x0 = e.x, z0 = e.z, x1 = r.x, z1 = r.z, L = hypot(x1 - x0, z1 - z0) || 1, px = -(z1 - z0) / L, pz = (x1 - x0) / L, w = min(1.1, L * .3); e.sq = b; r.sq = a;
         await tween(.55, k => { const q = sin(k * PI); e.x = lerp(x0, x1, k) + px * w * q; e.z = lerp(z0, z1, k) + pz * w * q; r.x = lerp(x1, x0, k) - px * w * q; r.z = lerp(z1, z0, k) - pz * w * q; e.y = r.y = q * 1.1; e.ry = (side ? PI : 0) + k * 2 * PI; });
         e.ry = side ? PI : 0; e.y = r.y = 0; land(e); land(r); break;
       }
@@ -227,10 +257,13 @@ const createStage = (canvas, gfx, au, calm) => {
 
   /* il Re cade: rallentatore, inquadratura bassa, e poi polvere */
   async function regicide(S, e, b, m) {
+    if (e.held) { e.held = false; st.drag = { e }; putBack(); } // trascinato fin sul Re: torna indietro e prende la rincorsa
     const k = at(b); api.onEvent('cine', true); au.duck(.15); au.play('arm');
-    const yaw0 = st.flip + (k.x > 0 ? .7 : -.7);
+    const hides = y => { let n = 0; const dx = sin(y), dz = cos(y); for (const o of st.ents) if (o !== k && o !== e) { const px = o.x - k.x, pz = o.z - k.z, near = px * dx + pz * dz, off = abs(px * dz - pz * dx); if (near > .1 && near < 5.5 && off < 1.1) n += 1.1 - off; } return n; };
+    const side = k.x > 0 ? 1 : -1; let yaw0 = 0, dir = 1, low = Infinity;
+    for (const y of [.7, -.7, .2, -.2, 1.3, -1.3]) for (const d of [1, -1]) { const c = [0, .5, 1, 1.5].reduce((n, q) => n + hides(st.flip + y * side + d * q), 0) + abs(y - .7) * .2 + (d < 0 ? .1 : 0); if (c < low) { low = c; yaw0 = st.flip + y * side; dir = d; } }
     cine = { x: k.x, y: .75, z: k.z, dist: 6.4 * max(1, 1 / aspect()), pitch: .2, yaw: yaw0, sx: 0, sy: 0, speed: 3.2 }; await wait(.95, true);
-    const spin = tween(3.6, q => { if (cine) cine.yaw = yaw0 + q * 1.5; }, ease.lin, true);
+    const spin = tween(3.6, q => { if (cine) cine.yaw = yaw0 + dir * q * 1.5; }, ease.lin, true);
     slow = calm ? 1 : .3;
     await travel(S, e, b, { dur: .55, h: .5, quiet: true, onHit: () => {
       slow = calm ? 1 : .12; au.play('king'); const i = st.ents.indexOf(k); if (i >= 0) st.ents.splice(i, 1); k.sq = -1; credit(e);
@@ -239,7 +272,7 @@ const createStage = (canvas, gfx, au, calm) => {
     } });
     if ((S[E.mA(m)] & 7) === E.P && E.mD(m)) { e.type = E.mD(m); e.mesh = MESH[e.type]; }
     tween(1.4, q => { slow = lerp(.12, 1, q); }, ease.in, true); await spin; slow = 1; api.onEvent('cine', false); au.duck(1, 1);
-    cine = { x: e.x * .5, y: .6, z: e.z * .5, dist: 14, pitch: .3, yaw: yaw0 + 1.5, sx: aspect() > 1.2 ? -.3 : 0, sy: aspect() > 1.2 ? 0 : -.4, speed: 1.6 };
+    cine = { x: e.x * .5, y: .6, z: e.z * .5, dist: 14 * max(1, .9 / aspect()), pitch: .3, yaw: yaw0 + dir * 1.5, sx: aspect() > 1.2 ? -.3 : 0, sy: aspect() > 1.2 ? 0 : -.4, speed: 1.6 };
   }
   async function intro() { // i pezzi piovono sulla scacchiera
     const es = [...st.ents].sort((p, q) => (p.side - q.side) || (p.sq - q.sq)); es.forEach(e => { e.y = 14; });
@@ -253,7 +286,7 @@ const createStage = (canvas, gfx, au, calm) => {
   function items() {
     const L = [];
     if (shot === 'select') {
-      for (let h = 0; h < 4; h++) { const on = st.heroPick === h, e = st.podium[h]; e.k += ((on ? 1 : 0) - e.k) * .14; const gap = min(2.3, 1.6 * max(1, aspect())); L.push({ mesh: 'king' + h, side: 0, x: (h - 1.5) * gap, y: gfx.heightAt((h - 1.5) * gap, 0) + e.k * .12 + (on ? abs(sin(now * 2)) * .05 : 0), z: .4 + e.k * .9, ry: on ? now * .9 : .25, s: 1.12 + e.k * .3, blob: .6, glow: [1, .7, .2, e.k * .25 + (st.hov === h ? .3 : 0)] }); }
+      for (let h = 0; h < 4; h++) { const on = st.heroPick === h, e = st.podium[h]; e.k += ((on ? 1 : 0) - e.k) * .14; const gap = kingGap(); L.push({ mesh: 'king' + h, side: 0, x: (h - 1.5) * gap, y: gfx.heightAt((h - 1.5) * gap, 0) + e.k * .12 + (on ? abs(sin(now * 2)) * .05 : 0), z: .4 + e.k * .9, ry: on ? now * .9 : .25, s: 1.12 + e.k * .3, blob: .6, glow: [1, .7, .2, e.k * .25 + (st.hov === h ? .3 : 0)] }); }
       return L;
     }
     for (const e of st.ents) {
@@ -281,21 +314,23 @@ const createStage = (canvas, gfx, au, calm) => {
   let dtLast = 0;
   function frame(raw) {
     const dt = raw * slow * hurry; dtLast = dt; now += raw;
-    stepTweens(dt, raw); gfx.update(dt); stepCamera(raw);
+    stepDrag(raw); stepTweens(dt, raw); gfx.update(dt); stepCamera(raw);
     st.night += (st.nightGoal - st.night) * min(1, raw * 5); st.pulse[3] *= Math.exp(-raw * 2.2); st.flash *= Math.exp(-raw * 3.2); st.ab *= Math.exp(-raw * 5); st.shake *= Math.exp(-raw * 6);
     st.cyl += ((st.S && st.S[E.PATCH] & E.PX.CYLINDER && shot !== 'select' ? 1 : 0) - st.cyl) * min(1, raw * 3);
   }
   function draw() {
     const j = st.shake * .22, q = now * 60, c = cam, cp = cos(c.pitch), eye = [c.x + sin(c.yaw) * cp * c.dist + sin(q * 1.1) * j, c.y + sin(c.pitch) * c.dist + sin(q * 1.7 + 1) * j, c.z + cos(c.yaw) * cp * c.dist];
+    const set = !!st.room && shot === 'select', low = shot === 'select' ? -eye[1] / hypot(eye[1], cp * c.dist + 4.7) : 0; // dietro i Re il sole tramonta sul bordo della scacchiera
     tiles();
-    gfx.render({ t: now, items: items(), cam: { eye, at: [c.x + sin(q * .9) * j * .5, c.y, c.z], fov: FOV, shift: [c.sx, c.sy] }, night: st.night, pulse: st.pulse, cyl: st.cyl,
+    gfx.render({ t: now, side: max(0, min(1, .5 + 2 * cos(c.yaw))), low, flat: st.room && (shot === 'board' || shot === 'lesson') ? 1 : 0, items: items(), cam: { eye, at: [c.x + sin(q * .9) * j * .5, c.y, c.z], fov: FOV, shift: [c.sx, c.sy] }, night: st.night, pulse: st.pulse, cyl: st.cyl, statues: !(st.room && shot === 'select'),
+      sun: set ? [0, low, -1, .062] : st.room && shot === 'menu' ? [0, 0, -1, 0] : null, // su uno schermo stretto il sole grande si vedrebbe solo a spicchi
       post: { ab: st.ab, flash: min(.85, st.flash), flashCol: st.flashCol, sat: slow < 1 ? lerp(.55, 1, slow) : 1, vig: cine ? .5 : .3, dof: shot === 'board' && !cine ? .35 : .85, focus: shot === 'menu' ? .42 : shot === 'select' ? .62 : .5 } });
   }
 
   // ---------- puntamento ----------
   function pick(px, py, opts) {
     const r = gfx.ray(px, py);
-    if (shot === 'select') { let b = -1, bd = Infinity; const gap = min(2.3, 1.6 * max(1, aspect())); for (let h = 0; h < 4; h++) { const d = gfx.cylinderHit(r, (h - 1.5) * gap, .4 + (st.heroPick === h ? .9 : 0), .6, 2.3); if (d < bd) { bd = d; b = h; } } return b; }
+    if (shot === 'select') { let b = -1, bd = Infinity; const gap = kingGap(); for (let h = 0; h < 4; h++) { const d = gfx.cylinderHit(r, (h - 1.5) * gap, .4 + (st.heroPick === h ? .9 : 0), .6, 2.3); if (d < bd) { bd = d; b = h; } } return b; }
     let best = -1, bd = Infinity, thin = -1, td = Infinity;
     for (const e of st.ents) { const H = Meshes.HEIGHT[MESH[e.type]] * .95; const d = gfx.cylinderHit(r, e.x, e.z, .31, H); if (d < bd) { bd = d; best = e.sq; } const t = gfx.cylinderHit(r, e.x, e.z, .18, H); if (t < td) { td = t; thin = e.sq; } }
     for (const s of st.walls.keys()) { const [x, z] = pos(s), d = gfx.cylinderHit(r, x, z, .42, 1); if (d < bd) { bd = d; best = s; } }
@@ -303,14 +338,14 @@ const createStage = (canvas, gfx, au, calm) => {
     if (opts) { if (best >= 0 && opts.has(best)) return best; if (gs >= 0 && opts.has(gs) && (thin < 0 || thin === gs)) return gs; }
     return best >= 0 ? best : gs;
   }
-  st.panel = 0; st.podium = [0, 1, 2, 3].map(() => ({ k: 0 }));
+  st.panel = 0; st.room = null; st.podium = [0, 1, 2, 3].map(() => ({ k: 0 }));
 
   const api = {
-    st, play, build, sync, intro, remember, at, pos, tween, wait, ease, frame, draw, pick, focusOn, unfocus, kick, desync: 0, onEvent: () => {},
-    kingSpot(h, front) { const gap = min(2.3, 1.6 * max(1, aspect())); return [(h - 1.5) * gap, 0, .4 + st.podium[h].k * .9 + (front ? .6 * (1.12 + st.podium[h].k * .3) : 0)]; },
-    turnTo(yaw) { if (st.flip === yaw) return false; st.flip = yaw; spin = 0; return true; }, get moving() { return tweens.size > 0 || !!cine || spin !== null || st.flash > .02 || st.shake > .02 || gfx.busy; }, get turning() { return spin !== null; }, // gira la scacchiera verso chi muove
+    st, carry, release, putBack, play, build, sync, intro, remember, at, pos, tween, wait, ease, frame, draw, pick, focusOn, unfocus, kick, desync: 0, onEvent: () => {},
+    kingSpot(h, front) { const gap = kingGap(); return [(h - 1.5) * gap, 0, .4 + st.podium[h].k * .9 + (front ? .6 * (1.12 + st.podium[h].k * .3) : 0)]; },
+    turnTo(yaw) { if (st.flip === yaw) return false; st.flip = yaw; spin = 0; return true; }, get moving() { return tweens.size > 0 || !!st.drag || !!cine || spin !== null || st.flash > .02 || st.shake > .02 || gfx.busy; }, get turning() { return spin !== null; }, // gira la scacchiera verso chi muove
     show(s) { shot = s; cine = null; spin = null; }, get shot() { return shot; }, get slow() { return slow; }, hurry(v) { hurry = v; },
-    abort() { tweens.clear(); slow = 1; hurry = 1; cine = null; st.nightGoal = 0; st.props = []; gfx.fx.clear(); },
+    abort() { tweens.clear(); slow = 1; hurry = 1; cine = null; st.nightGoal = 0; st.props = []; st.drag = null; gfx.fx.clear(); },
     snapCam() { Object.assign(cam, aim()); }, cam,
   };
   return api;
