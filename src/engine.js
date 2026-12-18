@@ -716,23 +716,23 @@ const Engine = (() => {
     }
   }
   const NAMES_IT = ['', '', 'C', 'A', 'T', 'D', 'R'];
-  function notation(S, m) {
-    const a = mA(m), b = mB(m), c = mC(m), n = sqName, L = NAMES_IT[S[a] & 7], x = S[b] ? 'x' : '';
+  function notation(S, m, names = NAMES_IT) {
+    const a = mA(m), b = mB(m), c = mC(m), n = sqName, L = names[S[a] & 7], x = S[b] ? 'x' : '';
     switch (m & 15) {
       case M.MOVE: {
         const p = (S[a] & 7) === P;
-        return (p ? (x ? n(a)[0] : '') : L) + x + n(b) + (mD(m) ? '=' + NAMES_IT[mD(m)] : '');
+        return (p ? (x ? n(a)[0] : '') : L) + x + n(b) + (mD(m) ? '=' + names[mD(m)] : '');
       }
       case M.EP: return `${n(a)[0]}x${n(c)} e.p.`;
-      case M.FORK: return `C⋔${n(b)}+${n(c)}`;
-      case M.PIN: return `A⊥${n(b)}`;
-      case M.SKEWER: return `T»${n(c)}»${n(b)}`;
-      case M.GAMBIT: return `D⇝${n(b)}`;
+      case M.FORK: return `${names[N]}⋔${n(b)}+${n(c)}`;
+      case M.PIN: return `${names[B]}⊥${n(b)}`;
+      case M.SKEWER: return `${names[R]}»${n(c)}»${n(b)}`;
+      case M.GAMBIT: return `${names[Q]}⇝${n(b)}`;
       case M.CASTLE: return '0-0 ' + n(b);
       case M.RAZOR: return `${L || n(a)[0]}x${n(b)}»${n(c)}`;
       case M.WALL: return `▦${n(b)}`;
-      case M.FIRE: return `R♨${n(a)}`;
-      case M.GHOST: return `R☁${x}${n(b)}`;
+      case M.FIRE: return `${names[K]}♨${n(a)}`;
+      case M.GHOST: return `${names[K]}☁${x}${n(b)}`;
     }
     return '—';
   }

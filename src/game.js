@@ -1,11 +1,12 @@
 /* Chess 2 — partita, interfaccia, menu. */
 (() => {
   'use strict';
-  const E = Engine, M = E.M, T = DATA, $ = id => document.getElementById(id), body = document.body;
+  const E = Engine, M = E.M, T = DATA, L = I18N, $ = id => document.getElementById(id), body = document.body;
+  const P = () => L.pack(), U = () => L.pack().ui;
   const canvas = $('gl'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches, wait = ms => new Promise(r => setTimeout(r, ms));
   const ico = p => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
   const two = fill => `<svg viewBox="0 0 78 109" aria-hidden="true"><path fill="${fill}" d="${Meshes.twoPath(100)}"/><circle cx="30.500" cy="34" r="3.800" fill="#15134A"/><circle cx="8.500" cy="50.500" r="1.800" fill="#15134A"/></svg>`;
-  const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+  const plural = (n, pair) => L.plural(n, pair);
 
   let gfx = null; try { gfx = createGfx(canvas); } catch (e) { console.error(e); }
   const au = createAudio();
@@ -15,9 +16,10 @@
   const stage = createStage(canvas, gfx, au, calm), st = stage.st;
 
   // ---------- salvataggio ----------
-  const KEY = 'chess2.v1', save = { trophies: {}, wins: 0, games: 0, sfx: true, music: true, level: 1, hero: 0, lesson: 0, match: null };
+  const KEY = 'chess2.v1', save = { trophies: {}, wins: 0, games: 0, sfx: true, music: true, level: 1, hero: 0, lesson: 0, match: null, lang: null };
   try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* archivio non disponibile */ }
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* archivio non disponibile */ } };
+  L.set(save.lang || L.detect()); T.sync();
   au.set('sfx', save.sfx); au.set('music', save.music);
 
   // ---------- IA in un worker ----------
@@ -41,7 +43,7 @@
   const me = () => X.S[E.TURN], human = () => X && X.human[me()], live = () => X && !X.busy && human();
   const view = () => X.mode === 'duo' ? 0 : X.human[1] && !X.human[0] ? 1 : 0;
   const round = S => Math.floor(S[E.PLY] / 2) + 1;
-  const sideName = s => s ? 'Rosso' : 'Avorio';
+  const sideName = s => P().sideName(s);
 
   function newMatch(o) {
     drop();
@@ -56,7 +58,7 @@
   async function startMatch(o) {
     const x = newMatch(o); body.className = 'in-game' + (body.classList.contains('retro') ? ' retro' : '');
     closeAll(); stage.show('board'); au.mood('game'); au.tension(.12); hud(); hint('');
-    if (!o.resume) { st.ents.forEach(e => (e.y = 14)); await stage.wait(.35); await stage.intro(); if (X !== x) return; banner({ text: 'Tocca all’Avorio', bg: 'var(--ivory)', fg: 'var(--ink)', d: 1.1 }); }
+    if (!o.resume) { st.ents.forEach(e => (e.y = 14)); await stage.wait(.35); await stage.intro(); if (X !== x) return; banner({ text: U().ivoryTurn, bg: 'var(--ivory)', fg: 'var(--ink)', d: 1.1 }); }
     if (x.mode === 'ai') quip(0, true);
     turn();
   }
@@ -65,11 +67,11 @@
     const x = X; if (!x) return;
     if (E.patchDue(x.S) && x.pxPly !== x.S[E.PLY]) { x.pxPly = x.S[E.PLY]; await patchEvent(); if (X !== x) return; }
     x.legal = E.genMoves(x.S); findCheck(); hud(); mood();
-    if (!x.legal.length) { toast('Nessuna mossa possibile: si passa il turno.', 'plain'); return commit(E.mv(M.PASS, 0)); }
+    if (!x.legal.length) { toast(U().noMovesPass, 'plain'); return commit(E.mv(M.PASS, 0)); }
     if (human()) {
       if (!x.mid && x.mode !== 'lesson') { x.hist.push(snapshot()); if (x.hist.length > 60) x.hist.shift(); save.match = x.mode === 'demo' ? null : pack(x.hist[x.hist.length - 1]); store(); }
       x.busy = false; stage.hurry(1); refresh(); hud();
-      if (x.check.length && x.mode !== 'lesson') { au.play('check'); hint('<b>Il tuo Re è sotto tiro.</b> Se non fai nulla, lo perdi.', true); say('Il tuo Re è sotto attacco'); } else if (!x.mid) hint(x.mode === 'duo' ? `Muove <b>${x.heroes[0] === x.heroes[1] ? sideName(me()) : `${T.heroes[x.heroes[me()]].short}</b> <em>(${sideName(me())})</em><b>`}</b>` : round(x.S) === 1 && x.mode === 'ai' ? 'Scegli un pezzo e dove muoverlo. Il centro ti dà i <b>tempi</b> per le mosse speciali.' : '');
+      if (x.check.length && x.mode !== 'lesson') { au.play('check'); hint(U().kingThreat, true); say(U().kingThreatSay); } else if (!x.mid) hint(x.mode === 'duo' ? U().duoMove(x.heroes[0] === x.heroes[1], T.heroes[x.heroes[me()]].short, sideName(me())) : round(x.S) === 1 && x.mode === 'ai' ? U().firstTurnHint : '');
       return;
     }
     x.busy = true; refresh();
@@ -82,7 +84,7 @@
   async function commit(m) {
     const x = X, S = x.S, side = S[E.TURN], ty = E.mType(m); x.busy = true; clearSel(); hint('');
     const D = E.apply(S, m), cost = ty === M.MOVE || ty === M.PASS ? 0 : E.costOf(S, ty, side);
-    x.log.push({ r: round(S), side, t: E.notation(S, m), cont: x.mid });
+    x.log.push({ r: round(S), side, t: E.notation(S, m, P().notation), cont: x.mid });
     const lost = []; for (const sd of [0, 1]) for (let t = 1; t <= 6; t++) { let n = 0; for (let s = 0; s < 64; s++) { if (S[s] === (t | sd << 3)) n++; if (D[s] === (t | sd << 3)) n--; } if (n > 0) for (let i = 0; i < n; i++) lost.push([sd, t]); }
     const promoted = ty === M.MOVE && (S[E.mA(m)] & 7) === E.P && (D[E.mB(m)] & 7) !== E.P;
     for (const [sd, t] of lost) if (!(promoted && sd === side && t === E.P)) x.stats.took[1 - sd].push(t);
@@ -97,7 +99,7 @@
     if (x.mode === 'lesson') return lessonCheck(m, S, D);
     if (D[E.WIN] >= 0) return finish();
     if (x.mode === 'ai' && !x.human[side]) { if (lost.some(l => l[0] !== side)) quip(1); else if (E.inCheck(D, 1 - side)) quip(3); } else if (x.mode === 'ai' && lost.some(l => l[0] !== side && l[1] >= E.R)) quip(2);
-    if (lost.filter(l => l[0] !== side).length >= 2) banner({ text: lost.length >= 3 ? 'Tripletta' : 'Doppietta', bg: 'var(--sun)', fg: 'var(--ink)', d: .95 });
+    if (lost.filter(l => l[0] !== side).length >= 2) banner({ text: lost.length >= 3 ? U().tripleCap : U().doubleCap, bg: 'var(--sun)', fg: 'var(--ink)', d: .95 });
     turn();
   }
 
@@ -123,7 +125,7 @@
     const fresh = !x.busy && human() && !x.mid; let h = x.hist.pop(); if (fresh) h = x.hist.pop() || h; if (!h) return;
     const loads = x.stats.loads + 1; stopAI(); stage.abort();
     X = { ...x, S: h.S, log: h.log, patches: h.patches, pxPly: h.pxPly, evals: h.evals, last: h.last, stats: { ...h.stats, loads }, busy: true, mid: false }; clearSel(); stage.build(X.S, h.ents);
-    au.play('warp'); st.flash = .5; st.flashCol = [.7, .8, 1]; toast('Salvataggio caricato. Non è successo niente.', 'plain'); turn();
+    au.play('warp'); st.flash = .5; st.flashCol = [.7, .8, 1]; toast(U().undoToast, 'plain'); turn();
   }
   function resume() { const m = save.match; if (!m) return; startMatch({ ...m, S: Int16Array.from(m.S), resume: true }); }
 
@@ -169,21 +171,22 @@
     }
     if (own && s !== ui.sel) {
       ui.type = null; ui.seq = []; ui.sel = s; refresh(); hud(); au.play('pick');
-      if (S[E.PIN + s]) { hint('<b>Inchiodato.</b> Torna libero al prossimo turno.', true); au.play('deny'); } else describe(s); return;
+      if (S[E.PIN + s]) { hint(U().pinnedHint, true); au.play('deny'); } else describe(s); return;
     }
     if (ui.sel >= 0 || ui.type !== null) { au.play('back'); clearSel(); hud(); hint(''); }
   }
   function describe(s) {
     const S = X.S, t = S[s] & 7, types = t === E.K ? [M.CASTLE, E.ULT_OF[X.heroes[me()]]] : [0, M.EP, M.FORK, M.PIN, M.SKEWER, M.GAMBIT].filter((_, i) => i === t);
-    const parts = types.map(ty => { const sp = T.specials[ty], ok = paths(ty).some(p => p.c[0] === s); return ok ? `<b>${sp.name}</b> disponibile: premi ${slots().indexOf(ty) + 1}` : `${sp.name}: <em>${whyNot(ty, s)}</em>`; });
-    hint(parts.join('. ')); if (!ui.opts.size && !parts.some(p => p.includes('disponibile'))) au.play('deny');
+    let anyOk = false;
+    const parts = types.map(ty => { const sp = T.specials[ty], ok = paths(ty).some(p => p.c[0] === s); if (ok) anyOk = true; return ok ? U().availKey(sp.name, slots().indexOf(ty) + 1) : `${sp.name}: <em>${whyNot(ty, s)}</em>`; });
+    hint(parts.join('. ')); if (!ui.opts.size && !anyOk) au.play('deny');
   }
   const slots = () => [M.EP, M.FORK, M.PIN, M.SKEWER, M.GAMBIT, M.CASTLE, E.ULT_OF[X.heroes[X.mode === 'duo' ? me() : view()]]];
   function whyNot(ty, s) {
     const S = X.S, side = X.mode === 'duo' ? me() : view(), miss = E.costOf(S, ty, side) - S[E.T + side];
-    if (T.specials[ty].ult && S[E.USED + side]) return `già usata, torna tra ${plural(roundsLeft(), 'turno', 'turni')}`;
-    if (miss > 0) return miss === 1 ? 'ti manca 1 tempo' : `ti mancano ${miss} tempi`;
-    return s === undefined || ty === M.CASTLE ? 'nessun bersaglio adesso' : 'nessun bersaglio da qui';
+    if (T.specials[ty].ult && S[E.USED + side]) return U().whyUsed(plural(roundsLeft(), P().turnWord));
+    if (miss > 0) return U().whyMiss(miss);
+    return s === undefined || ty === M.CASTLE ? U().whyNoTargetNow : U().whyNoTargetHere;
   }
   const roundsLeft = () => Math.ceil((E.PATCH_EVERY * 2 - X.S[E.PLY] % (E.PATCH_EVERY * 2)) / 2);
   function ability(ty) {
@@ -195,13 +198,13 @@
   }
   function stepHint() { const sp = T.specials[ui.type]; hint(`<b>${sp.name}.</b> ${sp.steps[ui.seq.length]}. <em>${sp.how}</em>`); }
   function choosePromo(ms) {
-    const g = { [E.Q]: '♛', [E.N]: '♞', [E.R]: '♜', [E.B]: '♝' };
-    modal(`<div class="paper" role="dialog" aria-label="Promozione"><h1 class="loud">Promosso</h1><p>Il pedone ha superato il colloquio. Che ruolo gli dai?</p><div class="promo">${ms.map(m => `<button data-m="${m}"><span>${g[E.mD(m)]}&#xFE0E;</span>${T.pieceName[E.mD(m)]}</button>`).join('')}</div></div>`, r => r.querySelectorAll('[data-m]').forEach(b => (b.onclick = () => { closeModal(); commit(+b.dataset.m); })), () => { closeModal(); clearSel(); });
+    const g = { [E.Q]: '♛', [E.N]: '♞', [E.R]: '♜', [E.B]: '♝' }, u = U();
+    modal(`<div class="paper" role="dialog" aria-label="${u.promoAria}"><h1 class="loud">${u.promoTitle}</h1><p>${u.promoBody}</p><div class="promo">${ms.map(m => `<button data-m="${m}"><span>${g[E.mD(m)]}&#xFE0E;</span>${T.pieceName[E.mD(m)]}</button>`).join('')}</div></div>`, r => r.querySelectorAll('[data-m]').forEach(b => (b.onclick = () => { closeModal(); commit(+b.dataset.m); })), () => { closeModal(); clearSel(); });
   }
   async function askHint() {
-    if (!live() || X.mode === 'lesson') return; const x = X, p = x.S[E.PLY]; hint('Ci penso io…');
+    if (!live() || X.mode === 'lesson') return; const x = X, p = x.S[E.PLY]; hint(U().thinking);
     const r = await ai('think', { S: x.S, opts: { ms: 1200, depth: 14 } }); if (X !== x || x.S[E.PLY] !== p || !live()) return;
-    const ty = E.mType(r.move); clearSel(); ui.hint = E.clicks(x.S, r.move)[0].slice(); paint(); hint(`Io giocherei <b>${E.notation(x.S, r.move)}</b>${T.specials[ty] ? `, cioè ${T.specials[ty].name}` : ''}.`);
+    const ty = E.mType(r.move); clearSel(); ui.hint = E.clicks(x.S, r.move)[0].slice(); paint(); hint(U().hintSuggest(E.notation(x.S, r.move, P().notation), T.specials[ty]?.name));
   }
 
   // ---------- HUD ----------
@@ -209,29 +212,28 @@
   const GL = ['', '♟', '♞', '♝', '♜', '♛', '♚'];
   function plate(el, s) {
     const S = X.S, h = T.heroes[X.heroes[s]], t = S[E.T + s], mine = S[E.TURN] === s, cost = ui.type !== null && mine ? E.costOf(S, ui.type, s) : 0, inc = E.income(S, s);
-    const who = X.mode === 'duo' ? sideName(s) : X.human[s] ? 'Tu' : T.levels[X.level].name, diff = E.material(S, s) - E.material(S, 1 - s), bub = el.querySelector('.bubble');
+    const who = X.mode === 'duo' ? sideName(s) : X.human[s] ? P().you : T.levels[X.level].name, diff = E.material(S, s) - E.material(S, 1 - s), bub = el.querySelector('.bubble');
     el.className = `plate s${s}${mine && X.mode !== 'demo' ? ' turn' : ''}`; el.style.setProperty('--c', s ? 'var(--red)' : 'var(--ivory)');
-    el.innerHTML = `<div class="em">${ico(HICO[X.heroes[s]])}</div><h2>${h.name}<span>${who}</span></h2><div class="pips" title="Tempi: ${t} su 10. Il centro ne rende ${inc} a turno.">${Array.from({ length: 10 }, (_, i) => `<i class="${i < t ? (i >= t - cost ? 'cost' : 'on') : ''}"></i>`).join('')}<b>+${inc}</b></div><div class="took">${[...X.stats.took[s]].sort((a, b) => b - a).map(q => GL[q] + '\uFE0E').join('')}${diff > 0 ? `<b>+${diff}</b>` : ''}</div>`;
+    el.innerHTML = `<div class="em">${ico(HICO[X.heroes[s]])}</div><h2>${h.name}<span>${who}</span></h2><div class="pips" title="${U().pipsTitle(t, inc)}">${Array.from({ length: 10 }, (_, i) => `<i class="${i < t ? (i >= t - cost ? 'cost' : 'on') : ''}"></i>`).join('')}<b>+${inc}</b></div><div class="took">${[...X.stats.took[s]].sort((a, b) => b - a).map(q => GL[q] + '\uFE0E').join('')}${diff > 0 ? `<b>+${diff}</b>` : ''}</div>`;
     el.title = `${h.passive[0]}: ${h.passive[1]}`; if (bub) el.append(bub);
   }
   function hud() {
     if (!X || X.mode === 'demo') return;
-    const v = view(), S = X.S, side = X.mode === 'duo' ? me() : v; plate($('plate-bot'), v); plate($('plate-top'), 1 - v);
+    const v = view(), S = X.S, side = X.mode === 'duo' ? me() : v, u = U(); plate($('plate-bot'), v); plate($('plate-top'), 1 - v);
     $('bar').innerHTML = slots().map((ty, i) => {
       const sp = T.specials[ty], can = live() && paths(ty).length, sel = ui.type === ty;
-      return `<button class="slot${sp.ult ? ' ult' : ''}${sel ? ' sel' : can ? ' ready' : ' off'}" data-ty="${ty}" aria-pressed="${sel}" aria-label="${sp.name}, ${sp.piece}, costa ${E.costOf(S, ty, side)}. ${can ? 'Disponibile' : whyNot(ty)}"><span class="ky">${i + 1}</span><span class="co">${E.costOf(S, ty, side)}</span>${ico(sp.icon)}<span class="nm">${sp.name}</span></button>`;
+      return `<button class="slot${sp.ult ? ' ult' : ''}${sel ? ' sel' : can ? ' ready' : ' off'}" data-ty="${ty}" aria-pressed="${sel}" aria-label="${u.slotAria(sp.name, sp.piece, E.costOf(S, ty, side), can ? u.availReady : whyNot(ty))}"><span class="ky">${i + 1}</span><span class="co">${E.costOf(S, ty, side)}</span>${ico(sp.icon)}<span class="nm">${sp.name}</span></button>`;
     }).join('');
-    const n = S[E.PLY] % 12 === 0 && X.pxPly === S[E.PLY] || S[E.PLY] < 12 ? X.patches.length : Math.floor(S[E.PLY] / 12), pair = X.road[n], left = roundsLeft();
-    $('patchbox').innerHTML = (pair ? `<h2>Patch 2.${n + 1}<b>tra ${plural(left, 'turno', 'turni')}</b></h2><div class="cand">${pair.map(i => `<div><b>${T.patches[i].name}</b>${T.patches[i].text}</div>`).join('')}</div><p>${pickerText(S)}</p>` : `<h2>Fine del supporto<b>${left}</b></h2><p>Niente più patch. Le ultimate tornano tra ${plural(left, 'turno', 'turni')}.</p>`)
+    const n = S[E.PLY] % 12 === 0 && X.pxPly === S[E.PLY] || S[E.PLY] < 12 ? X.patches.length : Math.floor(S[E.PLY] / 12), pair = X.road[n], left = roundsLeft(), leftTxt = plural(left, P().turnWord);
+    $('patchbox').innerHTML = (pair ? `<h2>Patch 2.${n + 1}<b>${u.patchIn(leftTxt)}</b></h2><div class="cand">${pair.map(i => `<div><b>${T.patches[i].name}</b>${T.patches[i].text}</div>`).join('')}</div><p>${pickerText(S)}</p>` : `<h2>${u.eolTitle}<b>${left}</b></h2><p>${u.eolBody(leftTxt)}</p>`)
       + (X.patches.length ? `<ul class="active-px">${X.patches.map(i => `<li title="${T.patches[i].text}">${T.patches[i].name}</li>`).join('')}</ul>` : '');
     const rows = []; for (const l of X.log) { if (l.px !== undefined) { rows.push({ px: l }); continue; } let r = rows[rows.length - 1]; if (!r || r.px || r.n !== l.r || (l.side === 0 && r.c[0] && !l.cont && r.c[1])) rows.push(r = { n: l.r, c: ['', ''] }); r.c[l.side] += (r.c[l.side] ? ' ' : '') + l.t; }
     const lg = $('log'); lg.innerHTML = rows.map(r => r.px ? `<li class="upd">Patch ${r.px.v}: ${T.patches[r.px.px].name}</li>` : `<li><span>${r.n}</span><span>${r.c[0]}</span><span>${r.c[1]}</span></li>`).join(''); lg.scrollTop = 1e6;
-    const u = $('tools').querySelector('[data-a=undo]'); if (u) u.disabled = X.mode === 'lesson' || X.hist.length < (live() && !X.mid ? 2 : 1); body.classList.toggle('lesson', X.mode === 'lesson');
+    const ub = $('tools').querySelector('[data-a=undo]'); if (ub) ub.disabled = X.mode === 'lesson' || X.hist.length < (live() && !X.mid ? 2 : 1); body.classList.toggle('lesson', X.mode === 'lesson');
   }
   function pickerText(S) {
-    const c = E.patchChooser(S), even = E.material(S, 0) === E.material(S, 1), low = q => q[0].toLowerCase() + q.slice(1);
-    const who = X.mode === 'duo' ? `sceglierebbe ${c ? 'il Rosso' : 'l’Avorio'}` : X.human[c] ? 'sceglieresti tu' : `sceglierebbe ${low(T.heroes[X.heroes[c]].name)}`;
-    return even ? `La sceglie chi ha meno pezzi. Adesso siete pari: ${who}, perché gioca il Rosso.` : `La sceglie chi ha meno pezzi. Adesso ${who}.`;
+    const c = E.patchChooser(S), even = E.material(S, 0) === E.material(S, 1);
+    return U().pickerText(even, X.mode === 'duo', X.human[c], c, T.heroes[X.heroes[c]].name);
   }
   function hint(h, warn) { const el = $('hint'); el.innerHTML = h; el.classList.toggle('warn', !!warn); }
   const say = t => { $('live').textContent = t; };
@@ -241,20 +243,20 @@
   function banner({ text, sub, icon, bg, fg, d = 1.1 }) { if (X && X.mode === 'demo') return; $('banner').innerHTML = `<div class="bn loud" style="--d:${d}s;${bg ? `--bg:${bg};` : ''}${fg ? `--fg:${fg}` : ''}">${icon ? ico(icon) : ''}<span>${text}${sub ? `<small>${sub}</small>` : ''}</span></div>`; setTimeout(() => { if (calm) $('banner').innerHTML = ''; }, d * 1000); }
   function toast(html, cls = '', ms = 3000) { const el = document.createElement('div'); el.className = 'toast ' + cls; el.innerHTML = html; $('toasts').append(el); setTimeout(() => el.remove(), ms); }
   function quip(k, force) { const x = X; if (!x || x.mode !== 'ai' || (!force && (x.S[E.PLY] - x.quipAt < 7 || Math.random() < .45))) return; x.quipAt = x.S[E.PLY]; const p = $('plate-top'); p.querySelector('.bubble')?.remove(); const b = document.createElement('div'); b.className = 'bubble'; b.textContent = T.quips[x.heroes[1 - view()]][k]; p.append(b); setTimeout(() => b.remove(), 3800); }
-  stage.onEvent = (n, d) => { if (n === 'cine') body.classList.toggle('cine', d && X && X.mode !== 'demo'); if (!X || X.mode === 'demo') return; if (n === 'special') { const sp = T.specials[d.type]; banner({ text: sp.name, icon: sp.icon, bg: d.side ? 'var(--red)' : 'var(--ivory)', fg: d.side ? 'var(--ivory)' : 'var(--ink)', d: 1.15 }); } if (n === 'promote') banner({ text: 'Promosso', bg: 'var(--sun)', fg: 'var(--ink)', d: 1 }); };
+  stage.onEvent = (n, d) => { if (n === 'cine') body.classList.toggle('cine', d && X && X.mode !== 'demo'); if (!X || X.mode === 'demo') return; if (n === 'special') { const sp = T.specials[d.type]; banner({ text: sp.name, icon: sp.icon, bg: d.side ? 'var(--red)' : 'var(--ivory)', fg: d.side ? 'var(--ivory)' : 'var(--ink)', d: 1.15 }); } if (n === 'promote') banner({ text: U().promoTitle, bg: 'var(--sun)', fg: 'var(--ink)', d: 1 }); };
 
   // ---------- patch ----------
   async function patchEvent() {
-    const x = X, n = x.S[E.PLY] / 12, pair = x.road[n - 1], v = `2.${n}`;
-    if (!pair) { if (x.mode !== 'demo') toast('Le ultimate sono di nuovo disponibili.', 'plain'); return; }
+    const x = X, n = x.S[E.PLY] / 12, pair = x.road[n - 1], v = `2.${n}`, u = U();
+    if (!pair) { if (x.mode !== 'demo') toast(u.ultsReady, 'plain'); return; }
     const who = E.patchChooser(x.S); let pickd;
     const apply = i => { x.S = E.applyPatch(x.S, i); st.S = x.S; x.patches.push(i); x.log.push({ px: i, v }); gfx.fx.wave(0, 0, 1.6); stage.kick(.25); st.flash = .35; st.flashCol = [1, .75, .3]; };
     if (x.mode === 'demo') { apply(pair[0]); return; }
     au.play('patch'); au.duck(.45); hud();
-    const mine = x.human[who], nm = x.mode === 'duo' ? `${who ? 'Il Rosso' : 'L’Avorio'} è` : mine ? 'Sei' : `${T.heroes[x.heroes[who]].name} è`, even = E.material(x.S, 0) === E.material(x.S, 1);
-    const lead = even ? `Siete pari, quindi sceglie il Rosso. ${mine ? 'La regola che scegli vale per tutti e due.' : ''}` : `${nm} in svantaggio, quindi ${mine && x.mode !== 'duo' ? 'scegli tu' : 'sceglie la patch'}. ${mine ? 'La regola nuova vale per tutti e due.' : ''}`;
+    const mine = x.human[who], even = E.material(x.S, 0) === E.material(x.S, 1);
+    const lead = u.patchLead(even, x.mode === 'duo', mine, who, T.heroes[x.heroes[who]].name);
     const card = (i, tag) => `<${tag} class="px" data-i="${i}"><b class="loud">${T.patches[i].name}</b><span>${T.patches[i].text}</span><em>${T.patches[i].note}</em></${tag}>`;
-    const root = modal(`<div class="px-wrap" role="dialog" aria-label="Patch ${v}"><h1 class="loud">Patch ${v}</h1><p>${lead} Le ultimate tornano disponibili.</p><div class="px-cards">${pair.map(i => card(i, mine ? 'button' : 'div')).join('')}</div></div>`);
+    const root = modal(`<div class="px-wrap" role="dialog" aria-label="Patch ${v}"><h1 class="loud">Patch ${v}</h1><p>${lead}</p><div class="px-cards">${pair.map(i => card(i, mine ? 'button' : 'div')).join('')}</div></div>`);
     if (mine) pickd = await new Promise(r => root.querySelectorAll('.px').forEach(b => (b.onclick = () => r(+b.dataset.i))));
     else { const t0 = performance.now(); pickd = await ai('patch', { S: x.S, pair, chooser: who, ms: 250 }); if (performance.now() - t0 < 1500) await wait(1500 - (performance.now() - t0)); }
     if (X !== x) return; au.play('click');
@@ -264,7 +266,7 @@
   }
 
   // ---------- trofei ----------
-  function trophy(id) { if (save.trophies[id]) return; save.trophies[id] = 1; store(); const t = T.trophies.find(q => q[0] === id); au.play('trophy'); toast(`${two('#15134A').replace('<svg', '<svg width="22" height="30"')}<span>Trofeo: ${t[1]}<small>${t[2]}</small></span>`, '', 4200); }
+  function trophy(id) { if (save.trophies[id]) return; save.trophies[id] = 1; store(); const t = T.trophies.find(q => q[0] === id); au.play('trophy'); toast(`${two('#15134A').replace('<svg', '<svg width="22" height="30"')}<span>${U().trophyPrefix(t[1])}<small>${t[2]}</small></span>`, '', 4200); }
   function award(S, m, D, side, lost) {
     if (X.mode !== 'ai' || !X.human[side]) return; const ty = E.mType(m), q = lost.filter(l => l[0] !== side);
     if (ty === M.FORK) { trophy('fork'); if (q.some(l => l[1] === E.Q)) trophy('forkRoyal'); } if (ty === M.SKEWER) trophy('skewer'); if (ty === M.EP && q.some(l => l[1] === E.Q)) trophy('ep');
@@ -277,49 +279,88 @@
     if (x.mode === 'demo') { setTimeout(() => { if (X === x) demo(); }, 1200); return; }
     const won = w === v, t = round(x.S); save.games++; if (x.mode === 'ai') { if (won) { save.wins++; trophy('win'); if (t < 15) trophy('fast'); if (x.stats.gambit[v]) trophy('gambit'); if (x.stats.took[1 - v].includes(E.Q)) trophy('noqueen'); if (x.level === 3) trophy('hard'); } else if (w < 2) trophy('lose'); } store();
     if (w < 2) { if (duo || won) { au.play('win'); gfx.fx.confetti(200); } else au.play('lose'); } au.mood('menu'); au.tension(0);
-    const title = w === 2 ? 'Pareggio' : duo ? `Vince ${w ? 'il Rosso' : 'l’Avorio'}` : won ? 'Hai vinto' : 'Hai perso', H = T.heroes[x.heroes[w === 2 ? 0 : w]];
-    const sub = w === 2 ? (x.S[E.ARMY] + x.S[E.ARMY + 1] < 2 ? 'Sono rimasti solo i Re, e nessuno dei due sa da dove cominciare.' : 'Trenta turni senza che succedesse nulla. I server sono stati chiusi per inattività.') : duo ? `${H.name} si prende la corona.` : won ? `${T.heroes[x.heroes[1 - w]].name} è in pezzi, letteralmente.` : `${H.name} ha preso il tuo Re. Le regole ora lo permettono.`;
+    const u = U(), title = w === 2 ? u.drawTitle : duo ? u.duoWinTitle(w) : won ? u.winTitle : u.loseTitle, H = T.heroes[x.heroes[w === 2 ? 0 : w]];
+    const sub = w === 2 ? (x.S[E.ARMY] + x.S[E.ARMY + 1] < 2 ? u.drawKings : u.drawQuiet) : duo ? u.duoWinSub(H.name) : won ? u.winSub(T.heroes[x.heroes[1 - w]].name) : u.loseSub(H.name);
     const best = [...st.ents].sort((a, b) => b.kills - a.kills)[0], ev = x.evals.map(q => Math.max(-1, Math.min(1, q / 1100))); if (w < 2) ev.push(w ? -1 : 1);
-    const W = 400, hgt = 92, pts = ev.map((q, i) => `${(i / Math.max(1, ev.length - 1) * W).toFixed(1)},${(hgt / 2 - q * hgt / 2).toFixed(1)}`).join(' ');
+    const W = 400, hgt = 92, pts = ev.map((q, i) => `${(i / Math.max(1, ev.length - 1) * W).toFixed(1)},${(hgt / 2 - q * hgt / 2).toFixed(1)}`).join(' '), sep = ` ${P().and} `;
     modal(`<div class="paper end ${w === 2 ? '' : duo || won ? 'w' : 'l'}" role="dialog" aria-label="${title}"><div><h1 class="loud">${title}</h1><p class="lead">${sub}</p></div>
-      <div><svg class="graph" viewBox="0 0 ${W} ${hgt}" preserveAspectRatio="none" role="img" aria-label="Andamento della partita"><polygon fill="#15134A" points="0,0 ${W},0 ${W},${hgt} 0,${hgt}" opacity=".0"/><polygon fill="#C3C9F7" points="0,${hgt} ${pts} ${W},${hgt}"/><line x1="0" x2="${W}" y1="${hgt / 2}" y2="${hgt / 2}" stroke="#15134A" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/></svg><p style="font-size:13px;margin-top:6px" class="jj">Chi comandava, turno per turno: lilla per l’Avorio, rosso per il Rosso.</p></div>
-      <dl class="facts"><div class="wide"><dt>Migliore in campo</dt><dd>${best && best.kills ? `${T.pieceName[best.type]} di ${E.sqName(best.origin)}, ${plural(best.kills, 'cattura', 'catture')}` : 'Nessuno'}</dd></div><div><dt>Turni</dt><dd>${t}</dd></div><div><dt>Mosse speciali</dt><dd>${duo ? x.stats.spec.join(' e ') : x.stats.spec[v]}</dd></div><div><dt>Tempi spesi</dt><dd>${duo ? x.stats.spent.join(' e ') : x.stats.spent[v]}</dd></div>${x.stats.loads ? `<div><dt>Salvataggi caricati</dt><dd>${x.stats.loads}</dd></div>` : ''}</dl>
-      <div class="foot"><button class="btn ink" data-a="again">Rivincita</button><button class="btn" data-a="pick">Cambia Re</button><button class="btn alt" data-a="menu">Menu</button></div></div>`,
+      <div><svg class="graph" viewBox="0 0 ${W} ${hgt}" preserveAspectRatio="none" role="img" aria-label="${u.graphAria}"><polygon fill="#15134A" points="0,0 ${W},0 ${W},${hgt} 0,${hgt}" opacity=".0"/><polygon fill="#C3C9F7" points="0,${hgt} ${pts} ${W},${hgt}"/><line x1="0" x2="${W}" y1="${hgt / 2}" y2="${hgt / 2}" stroke="#15134A" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/></svg><p style="font-size:13px;margin-top:6px" class="jj">${u.graphLegend}</p></div>
+      <dl class="facts"><div class="wide"><dt>${u.mvpLabel}</dt><dd>${best && best.kills ? u.mvpVal(T.pieceName[best.type], E.sqName(best.origin), plural(best.kills, P().captureWord)) : u.nobody}</dd></div><div><dt>${u.turnsLabel}</dt><dd>${t}</dd></div><div><dt>${u.specialsLabel}</dt><dd>${duo ? x.stats.spec.join(sep) : x.stats.spec[v]}</dd></div><div><dt>${u.tempoSpentLabel}</dt><dd>${duo ? x.stats.spent.join(sep) : x.stats.spent[v]}</dd></div>${x.stats.loads ? `<div><dt>${u.loadsLabel}</dt><dd>${x.stats.loads}</dd></div>` : ''}</dl>
+      <div class="foot"><button class="btn ink" data-a="again">${u.rematch}</button><button class="btn" data-a="pick">${u.changeKing}</button><button class="btn alt" data-a="menu">${u.menuBtn}</button></div></div>`,
       r => { r.querySelector('[data-a=again]').onclick = () => startMatch({ mode: x.mode, heroes: x.heroes, human: x.human, level: x.level }); r.querySelector('[data-a=pick]').onclick = () => select(x.mode); r.querySelector('[data-a=menu]').onclick = menu; r.querySelector('[data-a=again]').focus({ preventScroll: true }); });
     $('modal').classList.add('side-end');
   }
 
   // ---------- lezioni ----------
+  function renderLessonCard(i, done = false) {
+    const Ls = T.lessons[i], u = U();
+    let el = $('lesson'); if (!el) { el = document.createElement('section'); el.id = 'lesson'; $('hud').append(el); }
+    el.className = done ? 'ok' : ''; el.hidden = false;
+    const end = i + 1 >= T.lessons.length;
+    el.innerHTML = `<h2 class="loud">${Ls.title}</h2><p>${Ls.text}</p><p class="go">${done ? u.praise[i % 4] + (end ? u.praiseEnd : '') : Ls.goal}</p><div class="row">${done ? `<button class="btn ink" data-a="next">${end ? u.playMatch : u.nextLesson}</button>` : `<button class="btn alt" data-a="out">${u.exitBtn}</button><small>${u.lessonOf(i + 1, T.lessons.length)}</small>`}</div>`;
+    const out = el.querySelector('[data-a=out]'); if (out) out.onclick = menu;
+    const nx = el.querySelector('[data-a=next]'); if (nx) nx.onclick = () => end ? select('ai') : lesson(i + 1);
+    return el;
+  }
   function lesson(i) {
-    const L = T.lessons[i], S = E.fromText(L.board, { h0: L.h0 || 0, h1: L.h1 ?? 3, t0: L.t0 || 0 }); S[E.PLY] = 1 - 1; S[E.PLY] = 2; closeAll();
+    const Ls = T.lessons[i], S = E.fromText(Ls.board, { h0: Ls.h0 || 0, h1: Ls.h1 ?? 3, t0: Ls.t0 || 0 }); S[E.PLY] = 2; closeAll();
     newMatch({ mode: 'lesson', heroes: [S[E.HERO], S[E.HERO + 1]], human: [true, true], S, lesson: i }); X.pxPly = 2; body.className = 'in-game lesson' + (body.classList.contains('retro') ? ' retro' : ''); stage.show('lesson'); au.mood('game'); au.tension(.1);
-    let el = $('lesson'); if (!el) { el = document.createElement('section'); el.id = 'lesson'; $('hud').append(el); } el.className = ''; el.hidden = false;
-    el.innerHTML = `<h2 class="loud">${L.title}</h2><p>${L.text}</p><p class="go">${L.goal}</p><div class="row"><button class="btn alt" data-a="out">Esci</button><small>Lezione ${i + 1} di ${T.lessons.length}</small></div>`; el.querySelector('[data-a=out]').onclick = menu; turn();
+    renderLessonCard(i, false); turn();
   }
   function lessonCheck(m, S, D) {
-    const x = X, L = T.lessons[x.lesson], el = $('lesson');
-    if (L.ok(m, S, D)) {
-      save.lesson = Math.max(save.lesson, x.lesson + 1); store(); au.play('promo'); el.classList.add('ok'); gfx.fx.confetti(60); const end = x.lesson + 1 >= T.lessons.length; if (end) trophy('school');
-      el.querySelector('.go').textContent = ['Fatto.', 'Perfetto.', 'Così.', 'Esatto.'][x.lesson % 4] + (end ? ' Ora sai tutto quello che sappiamo noi.' : ''); hud();
-      el.querySelector('.row').innerHTML = `<button class="btn ink" data-a="next">${end ? 'Gioca una partita' : 'Prossima lezione'}</button>`; const b = el.querySelector('[data-a=next]'); b.onclick = () => end ? select('ai') : lesson(x.lesson + 1); b.focus({ preventScroll: true }); return;
+    const x = X, Ls = T.lessons[x.lesson], u = U();
+    if (Ls.ok(m, S, D)) {
+      save.lesson = Math.max(save.lesson, x.lesson + 1); store(); au.play('promo'); gfx.fx.confetti(60); const end = x.lesson + 1 >= T.lessons.length; if (end) trophy('school');
+      const el = renderLessonCard(x.lesson, true); hud(); el.querySelector('[data-a=next]')?.focus({ preventScroll: true }); return;
     }
-    if (L.partial && L.partial(m, S, D)) { x.S = D; return turn(); }
-    au.play('deny'); hint('Non è questa. <b>Riproviamo.</b>', true); setTimeout(() => { if (X === x) { lesson(x.lesson); hint('Non era quella. <b>Riprova.</b>'); } }, 1100);
+    if (Ls.partial && Ls.partial(m, S, D)) { x.S = D; return turn(); }
+    au.play('deny'); hint(u.wrongTry1, true); setTimeout(() => { if (X === x) { lesson(x.lesson); hint(U().wrongTry2); } }, 1100);
   }
 
   // ---------- schermate ----------
   const show = (id, html) => { const el = $(id); el.innerHTML = html; el.hidden = false; return el; };
-  const closeSheet = () => { $('sheet').hidden = true; $('sheet').innerHTML = ''; };
+  let openSheet = null;
+  const closeSheet = () => { $('sheet').hidden = true; $('sheet').innerHTML = ''; openSheet = null; };
   let modalEsc = null;
   function closeModal() { const m = $('modal'); m.hidden = true; m.innerHTML = ''; m.className = 'screen'; m.onclick = null; m.style.cursor = ''; modalEsc = null; }
   function modal(html, wire, esc) { closeModal(); const r = show('modal', html); modalEsc = esc || null; if (wire) wire(r); const f = r.querySelector('button'); if (f && !calm) setTimeout(() => f.isConnected && f.focus({ preventScroll: true }), 60); return r; }
   function closeAll() { closeSheet(); closeModal(); $('select').hidden = true; const l = $('lesson'); if (l) l.hidden = true; }
 
+  // ---------- lingua ----------
+  function applyLang() {
+    const p = P();
+    document.documentElement.lang = L.get();
+    document.querySelector('meta[name="description"]')?.setAttribute('content', p.metaDesc);
+    $('gl').setAttribute('aria-label', p.ariaBoard);
+    $('tools').setAttribute('aria-label', p.ariaTools);
+    $('log').setAttribute('aria-label', p.ariaLog);
+    $('bar').setAttribute('aria-label', p.ariaSpecials);
+    $('lang-bar').setAttribute('aria-label', p.ariaLang);
+    $('tagline').textContent = p.tagline;
+    renderLangBar();
+  }
+  function renderLangBar() {
+    const cur = L.get();
+    $('lang-bar').innerHTML = L.LANGS.map(q => `<button data-lang="${q.code}" aria-pressed="${q.code === cur}" title="${q.name}">${q.label}</button>`).join('');
+    $('lang-bar').querySelectorAll('button').forEach(b => { b.onclick = () => { au.init(); au.play('click'); setLang(b.dataset.lang); }; b.onmouseenter = () => au.play('hover'); });
+  }
+  function setLang(code) {
+    save.lang = L.set(code); store(); T.sync(); applyLang(); tools();
+    if (body.classList.contains('in-menu')) renderMenuNav();
+    if (X && X.mode !== 'demo') { hud(); paintRetro(); }
+    if (X && X.mode === 'lesson') { const el = $('lesson'); if (el && !el.hidden) renderLessonCard(X.lesson, el.classList.contains('ok')); }
+    if (openSheet === 'pause') pause(); else if (openSheet === 'notes') notes(); else if (openSheet === 'trophies') trophies(); else if (openSheet === 'school') school();
+  }
+
+  function renderMenuNav() {
+    const u = U();
+    const items = [save.match ? ['resume', u.menuResume, u.menuTurn(Math.floor(save.match.S[E.PLY] / 2) + 1)] : null, ['ai', u.menuPlay, ''], ['duo', u.menuDuo, u.menuDuoSub], ['school', u.menuSchool, save.lesson >= T.lessons.length ? u.menuDone : u.ofCount(save.lesson, T.lessons.length)], ['notes', u.menuNotes, u.menuNotesSub], ['trophies', u.menuTrophies, u.ofCount(Object.keys(save.trophies).length, T.trophies.length)]].filter(Boolean);
+    $('menu-nav').innerHTML = items.map(([a, t, s]) => `<button data-a="${a}">${t}${s ? `<small>${s}</small>` : ''}</button>`).join('');
+    const go = { resume, ai: () => select('ai'), duo: () => select('duo'), school, notes, trophies }; $('menu-nav').querySelectorAll('button').forEach(b => { b.onclick = () => { au.init(); au.play('click'); go[b.dataset.a](); }; b.onmouseenter = () => au.play('hover'); });
+  }
   function menu() {
     closeAll(); body.className = 'in-menu'; stage.show('menu'); au.mood('menu'); au.tension(0); au.duck(1);
-    const items = [save.match ? ['resume', 'Riprendi', `turno ${Math.floor(save.match.S[E.PLY] / 2) + 1}`] : null, ['ai', 'Gioca', ''], ['duo', 'Due giocatori', 'stesso schermo'], ['school', 'Addestramento', save.lesson >= T.lessons.length ? 'completato' : `${save.lesson} su ${T.lessons.length}`], ['notes', 'Note di rilascio', 'cioè le regole'], ['trophies', 'Trofei', `${Object.keys(save.trophies).length} su ${T.trophies.length}`]].filter(Boolean);
-    $('menu-nav').innerHTML = items.map(([a, t, s]) => `<button data-a="${a}">${t}${s ? `<small>${s}</small>` : ''}</button>`).join('');
-    const go = { resume, ai: () => select('ai'), duo: () => select('duo'), school, notes, trophies }; $('menu-nav').querySelectorAll('button').forEach(b => { b.onclick = () => { au.init(); au.play('click'); go[b.dataset.a](); }; b.onmouseenter = () => au.play('hover'); }); demo();
+    renderMenuNav(); demo();
   }
   function demo() { const r = () => Math.floor(Math.random() * 4); const x = newMatch({ mode: 'demo', heroes: [r(), r()], human: [false, false], level: 0 }); st.ents.forEach(e => (e.y = 14)); stage.intro().then(() => { if (X === x) turn(); }); }
 
@@ -327,14 +368,14 @@
   function select(mode) {
     closeAll(); drop(); body.className = 'in-select'; stage.show('select'); st.heroPick = save.hero; st.S = null; let who = 0; const heroes = [save.hero, mode === 'duo' ? (save.hero + 1) % 4 : pickS.foe];
     const draw = () => {
-      const h = mode === 'duo' ? heroes[who] : heroes[0], H = T.heroes[h], u = T.specials[E.ULT_OF[h]]; st.heroPick = h;
-      show('select', `<header><h1 class="loud">${mode === 'duo' ? (who ? 'Il Re del Rosso' : 'Il Re dell’Avorio') : 'Scegli il tuo Re'}</h1><button class="btn alt" data-a="back" style="margin-left:auto">Indietro</button></header>
-      <div class="sel-foot"><div class="hero"><div class="hpick" role="group" aria-label="Re">${T.heroes.map((q, i) => `<button data-h="${i}" aria-pressed="${i === h}">${q.short}</button>`).join('')}</div><h2 class="loud">${H.name}</h2><p class="bio">${H.from}. ${H.bio}</p>
-        <dl><div>${ico('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>')}<div><dt>${H.passive[0]}</dt><dd>${H.passive[1]}</dd></div></div><div>${ico(u.icon)}<div><dt>${u.name}, ultimate da ${E.COST[E.ULT_OF[h]]} tempi</dt><dd>${u.how}</dd></div></div></dl></div>
-      <div class="opt">${mode === 'duo' ? `<p style="font-size:15px">${who ? `L’Avorio gioca ${T.heroes[heroes[0]].name}.` : 'Prima sceglie l’Avorio, poi il Rosso.'}</p>` : `<fieldset><legend>Avversario</legend><div class="seg">${[['-1', 'A sorpresa'], ...T.heroes.map((q, i) => [i, q.short])].map(([i, n]) => `<button data-f="${i}" aria-pressed="${+i === pickS.foe}">${n}</button>`).join('')}</div></fieldset>
-        <fieldset><legend>Difficoltà</legend><div class="seg">${T.levels.map((q, i) => `<button data-l="${i}" aria-pressed="${i === save.level}">${q.name}</button>`).join('')}</div><p>${T.levels[save.level].text}</p></fieldset>
-        <fieldset><legend>Colore</legend><div class="seg">${['Avorio, muovi per primo', 'Rosso, scegli le patch in parità'].map((n, i) => `<button data-s="${i}" aria-pressed="${i === pickS.side}">${n}</button>`).join('')}</div></fieldset>`}
-        <button class="btn" data-a="go">${mode === 'duo' && !who ? 'Tocca al Rosso' : 'Inizia la partita'}</button></div></div>`);
+      const h = mode === 'duo' ? heroes[who] : heroes[0], H = T.heroes[h], u = T.specials[E.ULT_OF[h]], uiT = U(); st.heroPick = h;
+      show('select', `<header><h1 class="loud">${mode === 'duo' ? (who ? uiT.selDuoRed : uiT.selDuoIvory) : uiT.selChoose}</h1><button class="btn alt" data-a="back" style="margin-left:auto">${uiT.backBtn}</button></header>
+      <div class="sel-foot"><div class="hero"><div class="hpick" role="group" aria-label="${uiT.kingGroupAria}">${T.heroes.map((q, i) => `<button data-h="${i}" aria-pressed="${i === h}">${q.short}</button>`).join('')}</div><h2 class="loud">${H.name}</h2><p class="bio">${H.from}. ${H.bio}</p>
+        <dl><div>${ico('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>')}<div><dt>${H.passive[0]}</dt><dd>${H.passive[1]}</dd></div></div><div>${ico(u.icon)}<div><dt>${uiT.ultCost(u.name, E.COST[E.ULT_OF[h]])}</dt><dd>${u.how}</dd></div></div></dl></div>
+      <div class="opt">${mode === 'duo' ? `<p style="font-size:15px">${who ? uiT.duoIvoryPicked(T.heroes[heroes[0]].name) : uiT.duoOrder}</p>` : `<fieldset><legend>${uiT.opponent}</legend><div class="seg">${[['-1', uiT.surprise], ...T.heroes.map((q, i) => [i, q.short])].map(([i, n]) => `<button data-f="${i}" aria-pressed="${+i === pickS.foe}">${n}</button>`).join('')}</div></fieldset>
+        <fieldset><legend>${uiT.difficulty}</legend><div class="seg">${T.levels.map((q, i) => `<button data-l="${i}" aria-pressed="${i === save.level}">${q.name}</button>`).join('')}</div><p>${T.levels[save.level].text}</p></fieldset>
+        <fieldset><legend>${uiT.color}</legend><div class="seg">${[uiT.sideIvoryDesc, uiT.sideRedDesc].map((n, i) => `<button data-s="${i}" aria-pressed="${i === pickS.side}">${n}</button>`).join('')}</div></fieldset>`}
+        <button class="btn" data-a="go">${mode === 'duo' && !who ? uiT.redTurnBtn : uiT.startMatchBtn}</button></div></div>`);
       const R = $('select'), on = (q, f) => R.querySelectorAll(q).forEach(b => (b.onclick = () => { au.play('click'); f(b); })), keep = k => { draw(); R.querySelector(k)?.focus({ preventScroll: true }); };
       on('[data-h]', b => { setHero(+b.dataset.h); keep(`[data-h="${b.dataset.h}"]`); }); on('[data-f]', b => { pickS.foe = +b.dataset.f; keep(`[data-f="${b.dataset.f}"]`); }); on('[data-l]', b => { save.level = +b.dataset.l; store(); keep(`[data-l="${b.dataset.l}"]`); }); on('[data-s]', b => { pickS.side = +b.dataset.s; keep(`[data-s="${b.dataset.s}"]`); });
       on('[data-a=back]', () => (who ? (who = 0, draw()) : menu())); on('[data-a=go]', () => {
@@ -345,33 +386,40 @@
     const setHero = h => { heroes[mode === 'duo' ? who : 0] = h; if (mode !== 'duo' || !who) { save.hero = h; store(); } }; selectHero = h => { au.play('pick'); setHero(h); draw(); }; draw();
   }
   let selectHero = () => {};
-  const sheet = html => { const r = show('sheet', `<div class="paper" role="dialog">${html}</div>`), c = r.querySelector('[data-a=close]'); if (c) { c.onclick = () => { au.play('back'); closeSheet(); }; c.focus({ preventScroll: true }); } r.querySelector('.paper').scrollTop = 0; return r; };
+  const sheet = (html, name = null) => { openSheet = name; const r = show('sheet', `<div class="paper" role="dialog">${html}</div>`), c = r.querySelector('[data-a=close]'); if (c) { c.onclick = () => { au.play('back'); closeSheet(); }; c.focus({ preventScroll: true }); } r.querySelector('.paper').scrollTop = 0; return r; };
   function notes() {
-    sheet(`<h1 class="loud">Note di rilascio 2.0</h1><p class="lead">Gli scacchi non ricevevano un aggiornamento importante dal Quattrocento, quando la donna ha imparato a correre. Ci siamo lasciati prendere la mano.</p><p style="margin-top:10px">I pezzi si muovono come sai. Cambia tutto il resto, e vince chi cattura il Re.</p>
+    const u = U();
+    sheet(`<h1 class="loud">${u.notesTitle}</h1><p class="lead">${u.notesLead}</p><p style="margin-top:10px">${u.notesIntro2}</p>
     ${T.notes.slice(0, 1).map(([h, l]) => `<h2>${h}</h2><ul>${l.map(q => `<li>${q}</li>`).join('')}</ul>`).join('')}
-    <h2>Mosse speciali</h2><p style="margin-bottom:14px">Sono le parole degli scacchi, prese alla lettera. Costano tempi e valgono come mossa, tranne l’inchiodatura, dopo la quale muovi ancora.</p><dl class="moves">${[M.EP, M.FORK, M.PIN, M.SKEWER, M.GAMBIT, M.CASTLE].map(k => { const s = T.specials[k]; return `<div>${ico(s.icon)}<div><dt>${s.name} (${s.piece})</dt><dd>${s.how} <i class="j">${s.joke}</i></dd></div><span class="c">${E.COST[k]}</span></div>`; }).join('')}</dl>
-    <h2>I quattro Re</h2><p style="margin-bottom:14px">L’ultimate si usa una volta, poi torna con la patch successiva.</p><dl class="moves">${T.heroes.map((h, i) => { const s = T.specials[E.ULT_OF[i]]; return `<div>${ico(s.icon)}<div><dt>${h.name}: ${s.name}</dt><dd>${s.how}<br>${h.passive[0]}. ${h.passive[1]}</dd></div><span class="c">${E.COST[E.ULT_OF[i]]}</span></div>`; }).join('')}</dl>
+    <h2>${u.notesSpecialsTitle}</h2><p style="margin-bottom:14px">${u.notesSpecialsDesc}</p><dl class="moves">${[M.EP, M.FORK, M.PIN, M.SKEWER, M.GAMBIT, M.CASTLE].map(k => { const s = T.specials[k]; return `<div>${ico(s.icon)}<div><dt>${s.name} (${s.piece})</dt><dd>${s.how} <i class="j">${s.joke}</i></dd></div><span class="c">${E.COST[k]}</span></div>`; }).join('')}</dl>
+    <h2>${u.notesKingsTitle}</h2><p style="margin-bottom:14px">${u.notesKingsDesc}</p><dl class="moves">${T.heroes.map((h, i) => { const s = T.specials[E.ULT_OF[i]]; return `<div>${ico(s.icon)}<div><dt>${h.name}: ${s.name}</dt><dd>${s.how}<br>${h.passive[0]}. ${h.passive[1]}</dd></div><span class="c">${E.COST[E.ULT_OF[i]]}</span></div>`; }).join('')}</dl>
     ${T.notes.slice(1).map(([h, l]) => `<h2>${h}</h2><ul>${l.map(q => `<li>${q}</li>`).join('')}</ul>`).join('')}
-    <h2>Comandi</h2><ul><li>Trascina per girare la scacchiera, rotella per avvicinarti.</li><li>Da 1 a 7 per le mosse speciali, Esc per annullare.</li><li>G passa alla grafica originale, V guarda dall’alto, R gira la scacchiera.</li><li>Z carica il salvataggio, H chiede un consiglio, M spegne la musica.</li><li>Frecce e Invio per giocare solo da tastiera.</li></ul>
-    <div class="foot"><button class="btn ink" data-a="close">Ho letto tutto, giuro</button></div>`);
+    <h2>${u.controlsTitle}</h2><ul>${u.controls.map(q => `<li>${q}</li>`).join('')}</ul>
+    <div class="foot"><button class="btn ink" data-a="close">${u.notesClose}</button></div>`, 'notes');
   }
-  function trophies() { sheet(`<h1 class="loud">Trofei</h1><p class="lead">${save.games ? `${plural(save.games, 'partita giocata', 'partite giocate')}, ${plural(save.wins, 'vinta', 'vinte')} contro il computer.` : 'Ancora nessuna partita. La bacheca è pronta.'}</p><div class="trs">${T.trophies.map(([k, n, d]) => `<div class="${save.trophies[k] ? 'got' : ''}"><b>${n}</b>${d}</div>`).join('')}</div><div class="foot" style="margin-top:20px"><button class="btn ink" data-a="close">Chiudi</button></div>`); }
-  function school() { if (!save.lesson) return lesson(0); const r = sheet(`<h1 class="loud">Addestramento</h1><p class="lead">Una mossa per lezione. Puoi ripeterle quando vuoi.</p><ol class="lst">${T.lessons.map((l, i) => `<li><button data-i="${i}"><span>${l.title}</span><span>${i < save.lesson ? 'fatta' : ''}</span></button></li>`).join('')}</ol><div class="foot" style="margin-top:20px"><button class="btn ink" data-a="close">Chiudi</button></div>`); r.querySelectorAll('[data-i]').forEach(b => (b.onclick = () => lesson(+b.dataset.i))); }
-  function pause() { const r = sheet(`<h1 class="loud">Pausa</h1><p class="lead">La partita è salvata. Anche nel 600 si poteva smettere quando si voleva.</p><div class="lst"><button data-a="close">Continua</button><button data-a="notes">Regole</button><button data-a="quit">Torna al menu</button>${X && X.mode !== 'lesson' ? '<button data-a="restart">Ricomincia da capo</button>' : ''}</div>`); r.querySelector('[data-a=notes]').onclick = notes; r.querySelector('[data-a=quit]').onclick = menu; const b = r.querySelector('[data-a=restart]'); if (b) b.onclick = () => startMatch({ mode: X.mode, heroes: X.heroes, human: X.human, level: X.level }); }
+  function trophies() { const u = U(), p = P(); sheet(`<h1 class="loud">${u.menuTrophies}</h1><p class="lead">${save.games ? u.trophiesStats(plural(save.games, p.gamePlayedWord), plural(save.wins, p.wonWord)) : u.trophiesEmpty}</p><div class="trs">${T.trophies.map(([k, n, d]) => `<div class="${save.trophies[k] ? 'got' : ''}"><b>${n}</b>${d}</div>`).join('')}</div><div class="foot" style="margin-top:20px"><button class="btn ink" data-a="close">${u.closeBtn}</button></div>`, 'trophies'); }
+  function school() { if (!save.lesson) return lesson(0); const u = U(), r = sheet(`<h1 class="loud">${u.menuSchool}</h1><p class="lead">${u.schoolLead}</p><ol class="lst">${T.lessons.map((l, i) => `<li><button data-i="${i}"><span>${l.title}</span><span>${i < save.lesson ? u.lessonDone : ''}</span></button></li>`).join('')}</ol><div class="foot" style="margin-top:20px"><button class="btn ink" data-a="close">${u.closeBtn}</button></div>`, 'school'); r.querySelectorAll('[data-i]').forEach(b => (b.onclick = () => lesson(+b.dataset.i))); }
+  function pause() {
+    const u = U(), cur = L.get();
+    const r = sheet(`<h1 class="loud">${u.pauseTitle}</h1><p class="lead">${u.pauseLead}</p><div class="lst"><button data-a="close">${u.continueBtn}</button><button data-a="notes">${u.rulesBtn}</button><button data-a="quit">${u.backToMenuBtn}</button>${X && X.mode !== 'lesson' ? `<button data-a="restart">${u.restartBtn}</button>` : ''}</div><div class="lang-row" role="group" aria-label="${P().ariaLang}"><span>${P().langTitle}</span>${L.LANGS.map(q => `<button data-lang="${q.code}" aria-pressed="${q.code === cur}">${q.name}</button>`).join('')}</div>`, 'pause');
+    r.querySelector('[data-a=notes]').onclick = notes; r.querySelector('[data-a=quit]').onclick = menu;
+    const b = r.querySelector('[data-a=restart]'); if (b) b.onclick = () => startMatch({ mode: X.mode, heroes: X.heroes, human: X.human, level: X.level });
+    r.querySelectorAll('[data-lang]').forEach(lb => { lb.onclick = () => { au.play('click'); setLang(lb.dataset.lang); }; });
+  }
 
   // ---------- grafica originale (600 d.C.) ----------
   const cells = []; (() => { const R = $('rboard'); for (let i = 0; i < 64; i++) { const b = document.createElement('button'); b.tabIndex = -1; R.append(b); cells.push(b); b.onclick = () => click(b.sq); b.onmouseenter = () => { if (st.hov !== b.sq) { st.hov = b.sq; paint(); } }; } })();
   const LINE = ['', '♙', '♘', '♗', '♖', '♕', '♔'];
   function paintRetro() {
     if (!body.classList.contains('retro')) return; const S = X ? X.S : null, flip = st.flip > 1;
-    cells.forEach((b, i) => { const r = flip ? i >> 3 : 7 - (i >> 3), f = flip ? 7 - (i & 7) : i & 7, s = r * 8 + f, c = S ? S[s] : 0; b.sq = s; const wl = c === E.WALL; b.className = `${(r + f) & 1 ? '' : 'd'} h${st.hl[s]}${wl ? ' wl' : ''}${S && S[E.PIN + s] ? ' pn' : ''}`; b.innerHTML = c ? `<span>${wl ? '' : (c >> 3 ? GL : LINE)[c & 7] + '\uFE0E'}</span>` : ''; b.setAttribute('aria-label', E.sqName(s) + (c && !wl ? ` ${T.pieceName[c & 7]} ${sideName(c >> 3)}` : wl ? ' muro' : '')); });
+    cells.forEach((b, i) => { const r = flip ? i >> 3 : 7 - (i >> 3), f = flip ? 7 - (i & 7) : i & 7, s = r * 8 + f, c = S ? S[s] : 0; b.sq = s; const wl = c === E.WALL; b.className = `${(r + f) & 1 ? '' : 'd'} h${st.hl[s]}${wl ? ' wl' : ''}${S && S[E.PIN + s] ? ' pn' : ''}`; b.innerHTML = c ? `<span>${wl ? '' : (c >> 3 ? GL : LINE)[c & 7] + '\uFE0E'}</span>` : ''; b.setAttribute('aria-label', E.sqName(s) + (c && !wl ? ` ${T.pieceName[c & 7]} ${sideName(c >> 3)}` : wl ? ` ${P().wallWord}` : '')); });
   }
-  function retro(v) { const on = body.classList.toggle('retro', v); au.play('warp'); $('retro').setAttribute('aria-hidden', String(!on)); cells.forEach(b => (b.tabIndex = on ? 0 : -1)); if (on) { trophy('retro'); toast('Grafica originale del 600 d.C.', 'plain', 1800); } paint(); tools(); }
+  function retro(v) { const on = body.classList.toggle('retro', v); au.play('warp'); $('retro').setAttribute('aria-hidden', String(!on)); cells.forEach(b => (b.tabIndex = on ? 0 : -1)); if (on) { trophy('retro'); toast(U().retroToast, 'plain', 1800); } paint(); tools(); }
 
   // ---------- strumenti e tastiera ----------
   function tools() {
-    const L = [['hint', 'Chiedi un consiglio (H)', '<path d="M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0c-.8.8-1 1.500-1 2H9c0-.500-.2-1.200-1-2z"/>', '', 1], ['undo', 'Carica il salvataggio (Z)', '<path d="M4 9h10a5.500 5.500 0 0 1 0 11H8M4 9l4-4M4 9l4 4"/>'], ['retro', 'Grafica originale (G)', '<path d="M4 4h16v16H4zM12 4v16M4 12h16"/>', body.classList.contains('retro')], ['top', 'Vista dall’alto (V)', '<path d="M12 4 21 9l-9 5-9-5zM3 14l9 5 9-5"/>', st.top, 1], ['music', 'Musica (M)', '<path d="M9 18V5l11-2v13"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>', save.music], ['sfx', 'Effetti sonori', '<path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6"/>', save.sfx, 1], ['pause', 'Pausa (Esc)', '<path d="M8 5v14M16 5v14"/>']];
-    $('tools').innerHTML = L.map(([a, t, p, on, opt]) => `<button data-a="${a}" class="${opt ? 'opt-b' : ''}" title="${t}" aria-label="${t}" ${typeof on === 'boolean' && ['music', 'sfx'].includes(a) ? `aria-pressed="${on}"` : ''}>${ico(p)}</button>`).join('');
+    const u = U(), tl = [['hint', u.toolHint, '<path d="M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0c-.8.8-1 1.500-1 2H9c0-.500-.2-1.200-1-2z"/>', '', 1], ['undo', u.toolUndo, '<path d="M4 9h10a5.500 5.500 0 0 1 0 11H8M4 9l4-4M4 9l4 4"/>'], ['retro', u.toolRetro, '<path d="M4 4h16v16H4zM12 4v16M4 12h16"/>', body.classList.contains('retro')], ['top', u.toolTop, '<path d="M12 4 21 9l-9 5-9-5zM3 14l9 5 9-5"/>', st.top, 1], ['music', u.toolMusic, '<path d="M9 18V5l11-2v13"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>', save.music], ['sfx', u.toolSfx, '<path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6"/>', save.sfx, 1], ['pause', u.toolPause, '<path d="M8 5v14M16 5v14"/>']];
+    $('tools').innerHTML = tl.map(([a, t, p, on, opt]) => `<button data-a="${a}" class="${opt ? 'opt-b' : ''}" title="${t}" aria-label="${t}" ${typeof on === 'boolean' && ['music', 'sfx'].includes(a) ? `aria-pressed="${on}"` : ''}>${ico(p)}</button>`).join('');
     $('tools').querySelectorAll('button').forEach(b => (b.onclick = () => act(b.dataset.a))); if (X) hud();
   }
   function act(a) {
@@ -388,7 +436,7 @@
     if (open || !body.classList.contains('in-game') || !X) return;
     if (k >= '1' && k <= '7') return ability(slots()[+k - 1]); const map = { g: 'retro', v: 'top', z: 'undo', h: 'hint', m: 'music', r: 'flip' }; if (map[k]) return act(map[k]);
     const d = { arrowup: [1, 0], arrowdown: [-1, 0], arrowleft: [0, -1], arrowright: [0, 1] }[k], foc = document.activeElement; if (foc && foc.closest && foc.closest('#bar,#tools,#lesson') && !d) return;
-    if (d) { e.preventDefault(); if (foc && foc !== canvas) foc.blur(); const f = st.flip > 1 ? -1 : 1, c = ui.cursor < 0 ? (st.flip > 1 ? 51 : 12) : ui.cursor, r = Math.max(0, Math.min(7, (c >> 3) + d[0] * f)), q = Math.max(0, Math.min(7, (c & 7) + d[1] * f)); ui.cursor = st.hov = r * 8 + q; const S = X.S, o = S[ui.cursor]; say(E.sqName(ui.cursor) + (o && o !== E.WALL ? ` ${T.pieceName[o & 7]} ${sideName(o >> 3)}` : '') + (ui.opts.has(ui.cursor) ? ', mossa possibile' : '')); paint(); }
+    if (d) { e.preventDefault(); if (foc && foc !== canvas) foc.blur(); const f = st.flip > 1 ? -1 : 1, c = ui.cursor < 0 ? (st.flip > 1 ? 51 : 12) : ui.cursor, r = Math.max(0, Math.min(7, (c >> 3) + d[0] * f)), q = Math.max(0, Math.min(7, (c & 7) + d[1] * f)); ui.cursor = st.hov = r * 8 + q; const S = X.S, o = S[ui.cursor]; say(E.sqName(ui.cursor) + (o && o !== E.WALL ? ` ${T.pieceName[o & 7]} ${sideName(o >> 3)}` : '') + (ui.opts.has(ui.cursor) ? U().legalMoveSay : '')); paint(); }
     else if ((k === 'enter' || k === ' ') && ui.cursor >= 0 && !(foc && cells.includes(foc))) { e.preventDefault(); click(ui.cursor); }
   });
 
@@ -417,6 +465,6 @@
     tick(raw);
   }
   $('logo').innerHTML = `<b>CHESS</b>${two('#E63A20')}<span class="vg">The<br>Video<br>game</span>`;
-  tools(); menu(); stage.snapCam(); requestAnimationFrame(loop);
-  window.chess2 = { get X() { return X; }, E, stage, gfx, ui, click, ability, commit, startMatch, select, lesson, menu, tick, retro, save };
+  applyLang(); tools(); menu(); stage.snapCam(); requestAnimationFrame(loop);
+  window.chess2 = { get X() { return X; }, E, stage, gfx, ui, click, ability, commit, startMatch, select, lesson, menu, tick, retro, save, setLang };
 })();
